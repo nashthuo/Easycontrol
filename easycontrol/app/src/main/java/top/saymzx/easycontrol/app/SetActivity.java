@@ -1,7 +1,12 @@
 package top.saymzx.easycontrol.app;
 
+import android.annotation.TargetApi;
 import android.content.Intent;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.widget.ArrayAdapter;
 import android.widget.Toast;
@@ -54,6 +59,12 @@ public class SetActivity extends EnglishActivity {
       AppData.setting.getSyncClipboard(), AppData.setting::setSyncClipboard).getRoot());
     setActivity.setOther.addView(AppData.publicTools.createSwitchCard(this, getString(R.string.allow_automation_commands),
       AppData.setting.getAllowCommands(), AppData.setting::setAllowCommands).getRoot());
+    setActivity.setOther.addView(AppData.publicTools.createTextCard(this, getString(R.string.set_add_black_screen),
+      () -> pinShortcut("pin_black_screen", R.string.black_screen_label, R.string.black_screen_long_label,
+        R.drawable.ic_black_screen, BlackScreenActivity.class)).getRoot());
+    setActivity.setOther.addView(AppData.publicTools.createTextCard(this, getString(R.string.set_add_night_clock),
+      () -> pinShortcut("pin_night_clock", R.string.night_clock_label, R.string.night_clock_long_label,
+        R.drawable.ic_night_clock, NightClockActivity.class)).getRoot());
     setActivity.setOther.addView(AppData.publicTools.createTextCard(this, getString(R.string.set_clear_default), () -> {
       AppData.setting.setDefaultDevice(-1);
       Toast.makeText(this, R.string.toast_default_cleared, Toast.LENGTH_SHORT).show();
@@ -73,6 +84,23 @@ public class SetActivity extends EnglishActivity {
     setActivity.setAbout.addView(AppData.publicTools.createTextCard(this, getString(R.string.set_about_help), () -> startUrl("https://github.com/mingzhixian/Easycontrol/blob/master/HOW_TO_USE.md")).getRoot());
     setActivity.setAbout.addView(AppData.publicTools.createTextCard(this, getString(R.string.set_about_privacy), () -> startUrl("https://github.com/mingzhixian/Easycontrol/blob/master/PRIVACY.md")).getRoot());
     setActivity.setAbout.addView(AppData.publicTools.createTextCard(this, getString(R.string.set_about_version, BuildConfig.VERSION_NAME), () -> startUrl("https://github.com/mingzhixian/Easycontrol/releases")).getRoot());
+  }
+
+  // Asks the launcher to add a home-screen button. The user confirms it in the launcher's own dialog.
+  @TargetApi(26)
+  private void pinShortcut(String id, int shortLabel, int longLabel, int icon, Class<?> target) {
+    ShortcutManager manager = Build.VERSION.SDK_INT >= 26 ? getSystemService(ShortcutManager.class) : null;
+    if (manager == null || !manager.isRequestPinShortcutSupported()) {
+      Toast.makeText(this, R.string.toast_shortcut_unsupported, Toast.LENGTH_LONG).show();
+      return;
+    }
+    ShortcutInfo info = new ShortcutInfo.Builder(this, id)
+      .setShortLabel(getString(shortLabel))
+      .setLongLabel(getString(longLabel))
+      .setIcon(Icon.createWithResource(this, icon))
+      .setIntent(new Intent(Intent.ACTION_MAIN).setClass(this, target))
+      .build();
+    manager.requestPinShortcut(info, null);
   }
 
   private void startUrl(String url) {

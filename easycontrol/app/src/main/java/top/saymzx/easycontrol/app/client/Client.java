@@ -37,6 +37,7 @@ import top.saymzx.easycontrol.app.client.view.FullActivity;
 import top.saymzx.easycontrol.app.databinding.ItemClientLoadingBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.helper.AddressFinder;
 
 public class Client {
   private static final String TAG = "EasycontrolClient";
@@ -60,7 +61,6 @@ public class Client {
   private final Handler main = new Handler(Looper.getMainLooper());
   private final Device device;
   private final UsbDevice usbDevice;
-  private final String[] addresses;
   private final ClientView clientView;
   private final ItemClientLoadingBinding loading;
   private final Dialog dialog;
@@ -70,23 +70,18 @@ public class Client {
   // The client owns the ADB transport. Each attempt owns its shell, forward and workers.
   private final Object adbLock = new Object();
   private Adb reusableAdb;
-  private int adbAddressIndex;
+  private String adbAddress;
   private volatile Attempt attempt;
   private boolean released;
   private boolean reconnecting;
   private int retryCount;
   private long reconnectDeadline;
-  private int primaryFailure;
-  private int retryAddressIndex;
   public Controller controller;
   public volatile boolean isNormalPlay = true;
 
   public Client(Device device, UsbDevice usbDevice) {
     this.device = device;
     this.usbDevice = usbDevice;
-    String fallback = device.fallbackAddress.trim();
-    addresses = usbDevice != null || fallback.isEmpty() || fallback.equals(device.address.trim())
-      ? new String[]{device.address} : new String[]{device.address, fallback};
     clientView = new ClientView(this);
     loading = ItemClientLoadingBinding.inflate(LayoutInflater.from(AppData.main));
     loading.text.setOnClickListener(view -> release());
@@ -98,31 +93,24 @@ public class Client {
       Client previous = OPEN_DEVICES.put(device.id, this);
       if (previous != null) previous.release();
     }
-    beginPrimary();
-  }
-
-  private void beginPrimary() {
-    primaryFailure = 0;
-    beginAttempt(0);
+    beginAttempt();
   }
 
   private void beginRetry() {
-    int addressIndex = retryAddressIndex;
-    retryAddressIndex = 0;
-    primaryFailure = 0;
-    beginAttempt(addressIndex);
+    beginAttempt();
   }
 
-  private void beginAttempt(int addressIndex) {
+  // Every attempt, the first one and each reconnect try, runs the address finder.
+  private void beginAttempt() {
     if (released) return;
     if (reconnecting && SystemClock.elapsedRealtime() >= reconnectDeadline) {
       onReconnectExpired();
       return;
     }
     if (dialog.isShowing()) loading.text.setText(R.string.loading_text);
-    Attempt next = new Attempt(addressIndex);
+    Attempt next = new Attempt();
     synchronized (adbLock) {
-      if (reusableAdb != null && (adbAddressIndex != addressIndex || reusableAdb.isClosed())) dropAdb();
+      if (reusableAdb != null && reusableAdb.isClosed()) dropAdb();
       attempt = next;
     }
     armTimeout(next, 12_000, R.string.connection_timeout);
@@ -136,38 +124,58 @@ public class Client {
   }
 
   private Adb connectAdb(Attempt current) throws Exception {
-    synchronized (adbLock) {
-      if (attempt != current) throw new InterruptedException();
-      if (reusableAdb != null && !reusableAdb.isClosed()) {
-        Log.i(TAG, "adb reused");
-        return reusableAdb;
+    if (usbDevice != null) {
+      synchronized (adbLock) {
+        if (attempt != current) throw new InterruptedException();
+        if (reusableAdb != null && !reusableAdb.isClosed()) {
+          Log.i(TAG, "adb reused");
+          return reusableAdb;
+        }
       }
+      Adb adb = new Adb(usbDevice);
+      synchronized (adbLock) {
+        if (attempt != current) {
+          adb.close();
+          throw new InterruptedException();
+        }
+        reusableAdb = adb;
+        adbAddress = null;
+      }
+      Log.i(TAG, "adb new");
+      try {
+        adb.connect(AppData.keyPair, () -> main.post(() -> awaitingApproval(current)));
+      } catch (Exception error) {
+        adb.close();
+        throw error;
+      }
+      return adb;
     }
 
-    Adb adb;
-    if (usbDevice != null) {
-      adb = new Adb(usbDevice);
-    } else {
-      Pair<String, Integer> address = AppData.publicTools.getIpAndPort(addresses[current.addressIndex]);
-      if (address == null) return null;
-      adb = new Adb(address.first, address.second);
-    }
     synchronized (adbLock) {
-      if (attempt != current) {
-        adb.close();
-        throw new InterruptedException();
-      }
-      reusableAdb = adb;
-      adbAddressIndex = current.addressIndex;
+      if (attempt != current) throw new InterruptedException();
     }
-    Log.i(TAG, "adb new");
-    try {
-      adb.connect(AppData.keyPair, () -> main.post(() -> awaitingApproval(current)));
-    } catch (Exception error) {
-      adb.close();
-      throw error;
-    }
-    return adb;
+    return AddressFinder.connect(AppData.main.getApplicationContext(), device, AppData.keyPair,
+      () -> main.post(() -> awaitingApproval(current)),
+      () -> attempt != current,
+      address -> {
+        synchronized (adbLock) {
+          if (reusableAdb == null || reusableAdb.isClosed() || !address.equals(adbAddress)) return null;
+          Log.i(TAG, "adb reused");
+          return reusableAdb;
+        }
+      },
+      (adb, address) -> {
+        synchronized (adbLock) {
+          if (attempt != current) {
+            adb.close();
+            throw new InterruptedException();
+          }
+          if (reusableAdb != null && reusableAdb != adb) reusableAdb.close();
+          reusableAdb = adb;
+          adbAddress = address;
+        }
+        Log.i(TAG, "adb new");
+      });
   }
 
   private void dropAdb() {
@@ -183,10 +191,6 @@ public class Client {
     int stageError = R.string.connection_failed;
     try {
       Adb adb = connectAdb(current);
-      if (adb == null) {
-        main.post(() -> onAttemptFailure(current, R.string.connection_bad_address, null));
-        return;
-      }
       main.post(() -> {
         if (!isCurrent(current)) return;
         if (dialog.isShowing()) loading.text.setText(R.string.loading_text);
@@ -213,8 +217,16 @@ public class Client {
     } catch (InterruptedException ignored) {
       Thread.currentThread().interrupt();
     } catch (Exception error) {
-      int reason = describeFailure(error, stageError);
-      main.post(() -> onAttemptFailure(current, reason, error));
+      // The finder reports the first address and the last address it tried.
+      Exception shown = error;
+      if (error instanceof AddressFinder.Failure) {
+        AddressFinder.Failure failure = (AddressFinder.Failure) error;
+        shown = failure.last;
+        if (failure.first != null) current.firstReason = describeFailure(failure.first, R.string.connection_failed);
+      }
+      Exception cause = shown;
+      int reason = describeFailure(cause, stageError);
+      main.post(() -> onAttemptFailure(current, reason, cause));
     }
   }
 
@@ -227,6 +239,7 @@ public class Client {
   }
 
   private static int describeFailure(Exception error, int stageError) {
+    if (error instanceof AddressFinder.BadAddress) return R.string.connection_bad_address;
     if (error instanceof Adb.AuthException) {
       return error.getCause() instanceof SocketTimeoutException
         ? R.string.connection_auth_timeout : R.string.connection_auth_failed;
@@ -446,23 +459,14 @@ public class Client {
     if (error instanceof SocketTimeoutException || (error != null && error.getCause() instanceof SocketTimeoutException)) {
       dropAdb();
     }
-    if (current.addressIndex == 0 && addresses.length > 1) {
-      primaryFailure = reason;
-      if (reconnecting) {
-        clientView.showReconnecting(this::release);
-      } else if (current.video != null) {
-        clientView.hide(false);
-        if (!AppData.main.isFinishing() && !AppData.main.isDestroyed()) dialog.show();
-      }
-      beginAttempt(1);
-    } else if (reconnecting) {
+    if (reconnecting) {
       clientView.showReconnecting(this::release);
       scheduleRetry();
     } else {
       String detail = AppData.main.getString(reason);
-      if (primaryFailure != 0)
+      if (current.firstReason != 0 && current.firstReason != reason)
         detail = AppData.main.getString(R.string.connection_both_failed,
-          AppData.main.getString(primaryFailure), detail);
+          AppData.main.getString(current.firstReason), detail);
       showFailure(detail);
       release();
     }
@@ -476,9 +480,6 @@ public class Client {
     }
     if (error != null) Log.i(TAG, "Mirror link lost", error);
     stopAttempt();
-    synchronized (adbLock) {
-      retryAddressIndex = reusableAdb != null && !reusableAdb.isClosed() ? current.addressIndex : 0;
-    }
     reconnecting = true;
     retryCount = 0;
     reconnectDeadline = SystemClock.elapsedRealtime() + RECONNECT_LIMIT_MS;
@@ -537,7 +538,6 @@ public class Client {
   }
 
   private static final class Attempt {
-    final int addressIndex;
     final String socketName = "easycontrol_" + UUID.randomUUID().toString().replace("-", "");
     final ExecutorService workers = Executors.newFixedThreadPool(4);
     Runnable timeout = () -> {};
@@ -551,10 +551,8 @@ public class Client {
     Surface surface;
     boolean started;
     boolean hasVideo;
-
-    Attempt(int addressIndex) {
-      this.addressIndex = addressIndex;
-    }
+    // Why the first address failed, when the finder tried more than one (0 = none).
+    int firstReason;
 
     synchronized boolean attach(AdbStream connection, boolean serverShell) {
       if (stopped) {

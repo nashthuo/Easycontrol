@@ -45,6 +45,12 @@ public class Adb implements AutoCloseable {
   }
 
   public void connect(AdbKeyPair keyPair, Runnable awaitingApproval) throws Exception {
+    connect(keyPair, awaitingApproval, true);
+  }
+
+  // With askApproval false, a phone that does not know this tablet's key is refused and the
+  // public key is never sent, so no approval prompt appears on that device.
+  public void connect(AdbKeyPair keyPair, Runnable awaitingApproval, boolean askApproval) throws Exception {
     channel.setReadTimeout(CONNECT_TIMEOUT_MS);
     channel.write(AdbProtocol.generateConnect());
     AdbProtocol.AdbMessage message = AdbProtocol.AdbMessage.parseAdbMessage(channel);
@@ -52,6 +58,7 @@ public class Adb implements AutoCloseable {
       channel.write(AdbProtocol.generateAuth(AdbProtocol.AUTH_TYPE_SIGNATURE, keyPair.signPayload(message)));
       message = AdbProtocol.AdbMessage.parseAdbMessage(channel);
       if (message.command == AdbProtocol.CMD_AUTH) {
+        if (!askApproval) throw new AuthException("ADB device does not know this tablet", null);
         channel.setReadTimeout(AUTH_TIMEOUT_MS);
         channel.write(AdbProtocol.generateAuth(AdbProtocol.AUTH_TYPE_RSA_PUBLIC, keyPair.publicKeyBytes));
         awaitingApproval.run();

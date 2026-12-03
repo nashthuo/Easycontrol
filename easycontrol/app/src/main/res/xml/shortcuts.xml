@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_black_screen"
+    android:shortcutId="black_screen"
+    android:shortcutLongLabel="@string/black_screen_long_label"
+    android:shortcutShortLabel="@string/black_screen_label">
+    <intent
+      android:action="android.intent.action.MAIN"
+      android:targetClass="top.saymzx.easycontrol.app.BlackScreenActivity"
+      android:targetPackage="io.github.nashthuo.easycontrol" />
+  </shortcut>
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_night_clock"
+    android:shortcutId="night_clock"
+    android:shortcutLongLabel="@string/night_clock_long_label"
+    android:shortcutShortLabel="@string/night_clock_label">
+    <intent
+      android:action="android.intent.action.MAIN"
+      android:targetClass="top.saymzx.easycontrol.app.NightClockActivity"
+      android:targetPackage="io.github.nashthuo.easycontrol" />
+  </shortcut>
+</shortcuts>
