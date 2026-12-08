@@ -40,17 +40,33 @@ public final class LocationAccess {
     return manager != null && !manager.isLocationEnabled();
   }
 
+  public interface OnClose {
+    // allowed is true after "Allow": Android then shows its own prompt.
+    void closed(boolean allowed);
+  }
+
   // Shows the explanation one time only (also when the user taps "Not now").
-  public static void askOnce(Activity activity) {
+  // Returns true when the dialog shows; onClose runs when it closes.
+  public static boolean askOnce(Activity activity, OnClose onClose) {
     if (activity.isFinishing() || activity.isDestroyed()
-      || granted(activity) || AppData.setting.getAskedLocation()) return;
+      || granted(activity) || AppData.setting.getAskedLocation()) return false;
     AppData.setting.setAskedLocation(true);
+    boolean[] allowed = {false};
     new AlertDialog.Builder(activity)
       .setTitle(R.string.location_title)
       .setMessage(R.string.location_message)
-      .setPositiveButton(R.string.location_allow, (dialog, which) -> request(activity))
+      .setPositiveButton(R.string.location_allow, (dialog, which) -> {
+        allowed[0] = true;
+        request(activity);
+      })
       .setNegativeButton(R.string.location_not_now, null)
+      .setOnDismissListener(dialog -> onClose.closed(allowed[0]))
       .show();
+    return true;
+  }
+
+  public static boolean isRequest(int requestCode) {
+    return requestCode == REQUEST_CODE;
   }
 
   // The tap on the line in the device dialog.
