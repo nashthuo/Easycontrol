@@ -17,6 +17,9 @@ import android.provider.Settings;
 import android.view.View;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.databinding.ActivityMainBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
@@ -28,6 +31,11 @@ public class MainActivity extends EnglishActivity {
   private static final int PICK_FILE = 1;
   private static final String STATE_OPEN_DEVICE = "pending_open_device_id";
   private static final String STATE_FILE_DEVICE = "pending_file_device_id";
+
+  // Mirrors to open again after Black screen or Night clock ends by touch or key. The ids stay in
+  // this process and never travel in an Intent, so no other app can use this path. It is not
+  // automation, so the automation switch does not apply. Main thread only.
+  private static final ArrayList<Integer> pendingReopenIds = new ArrayList<>();
 
   private DeviceListAdapter deviceListAdapter;
 
@@ -42,6 +50,7 @@ public class MainActivity extends EnglishActivity {
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     needStartDefault = savedInstanceState == null;
+    if (!pendingReopenIds.isEmpty()) needStartDefault = false;
     mainActivity = ActivityMainBinding.inflate(this.getLayoutInflater());
     setContentView(mainActivity.getRoot());
     AppData.init(this);
@@ -120,7 +129,30 @@ public class MainActivity extends EnglishActivity {
     return true;
   }
 
+  // Opens the given saved devices now if this activity is alive, else starts it to open them.
+  public static void reopenDevices(Context context, List<Integer> ids) {
+    for (Integer id : ids) {
+      if (id != null && id >= 1 && !pendingReopenIds.contains(id)) pendingReopenIds.add(id);
+    }
+    if (AppData.main instanceof MainActivity && !AppData.main.isFinishing() && !AppData.main.isDestroyed()) {
+      MainActivity main = (MainActivity) AppData.main;
+      if (Settings.canDrawOverlays(main)) main.openPendingReopen();
+    } else {
+      Intent intent = new Intent(context, MainActivity.class)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+      context.startActivity(intent);
+    }
+  }
+
+  private void openPendingReopen() {
+    ArrayList<Integer> ids = new ArrayList<>(pendingReopenIds);
+    pendingReopenIds.clear();
+    if (!ids.isEmpty()) needStartDefault = false;
+    for (int id : ids) openSavedDevice(id);
+  }
+
   private void openPendingOrDefault() {
+    openPendingReopen();
     if (pendingOpenDeviceId != -1) {
       int id = pendingOpenDeviceId;
       pendingOpenDeviceId = -1;
