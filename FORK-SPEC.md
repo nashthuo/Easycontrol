@@ -165,14 +165,17 @@ Decided for you (Wave 3a, small and reversible):
   after 22:00). Undo: n/a (test procedure only).
 - Nash 2026-12-08: the old tablet lock "--owner tablet finish" was stale; this lane took it with --force.
 
-## Wave 3a — results on the Lenovo Tab M10 + Redmi Note 8
+## Wave 3a — results on the Lenovo Tab M10 + Redmi Note 8 (2026-12-09, build fca6a99, versionCode 10036)
 
 | Check | Result |
 |---|---|
-| CI: CJK check, `AddressPlanSelfTest` (52 checks), build, sign | PASS (run 47981225943) |
-| Install 1.0.14-en over 1.0.13-en with `install -r` (saved devices kept) | PENDING (tablet not on adb) |
-| Full mirror open, `am start` Night clock: nothing draws over the clock | PENDING |
-| Back from the clock, the mirror opens again | PENDING |
+| CI: CJK check, `AddressPlanSelfTest` (52 checks), build, sign | PASS (run 47981225943; fca6a99 is run 22) |
+| Install 1.0.14-en over 1.0.13-en with `install -r` (saved devices kept) | PASS (the "Redmi" row stays) |
+| Small mirror open, `am start` Night clock: the overlay window (type 2038) goes, nothing draws over the clock | PASS |
+| Full mirror open, `am start` Night clock: nothing draws over the clock, the Redmi server stops | PASS |
+| Back from the clock, the mirror opens again (new Redmi server, "Mirror connected") | PASS (small and full) |
+
+Both devices were on the 2.4 GHz home Wi-Fi. The screenshots are in the PR 2 comments.
 
 ## Operating rule
 
