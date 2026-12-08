@@ -2,12 +2,14 @@ package top.saymzx.easycontrol.app.helper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 // The pure rules for finding a phone. This class has no Android imports, so a plain
 // main() self-test (tools/AddressPlanSelfTest.java) can run it without a device.
 public final class AddressPlan {
   public static final int DEFAULT_PORT = 5555;
-  public static final int GATEWAY_LIMIT = 3;
+  public static final int BSSID_LIMIT = 5;
+  public static final String NO_BSSID = "02:00:00:00:00:00";
 
   private AddressPlan() {
   }
@@ -16,60 +18,75 @@ public final class AddressPlan {
     return address == null ? "" : address.trim();
   }
 
-  // Order: 1 first address, 2 fallback address, 3 Wi-Fi gateway (the phone is the hotspot),
-  // 4 last address that worked. Addresses 3 and 4 only join when a phone serial is saved,
-  // because without it they could not be checked. Address 4 also needs "sameNetwork": the current
-  // gateway is the most recent saved gateway, the network where address 4 last worked. On another
-  // network the old address can be a stranger, and the tablet signs its adb key for any host it
-  // opens before the serial check. No empty entries, no duplicates.
+  // Always use the typed addresses first. Automatic addresses need a saved phone serial.
+  // Use the gateway on a known access point. Use the last good address on the most recent one.
   public static List<String> candidates(String first, String fallback, String gatewayHost,
-                                        String lastGood, boolean serialKnown, boolean sameNetwork) {
+                                        String lastGood, boolean serialKnown, String bssid,
+                                        String savedBssids) {
     List<String> list = new ArrayList<>(4);
     add(list, first);
     add(list, fallback);
-    if (serialKnown) {
+    if (serialKnown && knownBssid(bssid, savedBssids)) {
       String host = clean(gatewayHost);
-      if (!host.isEmpty() && portOf(first) > 0) add(list, host + ":" + portOf(first));
-      if (sameNetwork) add(list, lastGood);
+      int port = portOf(first);
+      if (!host.isEmpty() && port > 0) add(list, host + ":" + port);
+      if (latestBssid(bssid, savedBssids)) add(list, lastGood);
     }
     return list;
   }
 
-  // Read saved gateways in order, with no empty entries or duplicates.
-  public static List<String> gateways(String saved) {
+  // Lower-case "aa:bb:cc:dd:ee:ff", or "" when the BSSID is unknown (null, not a MAC, or the
+  // placeholder Android gives without Location).
+  public static String normalBssid(String raw) {
+    String value = clean(raw).toLowerCase(Locale.ROOT);
+    if (value.equals(NO_BSSID) || value.equals("00:00:00:00:00:00")
+      || value.equals("ff:ff:ff:ff:ff:ff")) return "";
+    return value.matches("[0-9a-f]{2}(:[0-9a-f]{2}){5}") ? value : "";
+  }
+
+  // Read saved access points in order. Drop invalid entries and duplicates.
+  public static List<String> bssids(String saved) {
     List<String> list = new ArrayList<>();
-    for (String entry : clean(saved).split(",")) add(list, entry);
+    for (String entry : clean(saved).split(",")) add(list, normalBssid(entry));
     return list;
   }
 
-  // Move a valid current gateway to the front and save up to limit entries.
-  public static String rememberGateway(String saved, String current, int limit) {
+  // Move a valid current BSSID to the front and keep at most limit entries. Old gateway IP values
+  // in the saved text are dropped.
+  public static String rememberBssid(String saved, String current, int limit) {
     if (limit < 1) return "";
-    List<String> list = gateways(saved);
-    String gateway = clean(current);
-    if (!gateway.isEmpty() && gateway.indexOf(',') < 0) {
-      list.remove(gateway);
-      list.add(0, gateway);
+    List<String> list = bssids(saved);
+    String bssid = normalBssid(current);
+    if (!bssid.isEmpty()) {
+      list.remove(bssid);
+      list.add(0, bssid);
     }
+    list = list.subList(0, Math.min(list.size(), limit));
     StringBuilder result = new StringBuilder();
-    for (int index = 0; index < Math.min(list.size(), limit); index++) {
-      if (index > 0) result.append(',');
-      result.append(list.get(index));
+    for (String entry : list) {
+      if (result.length() > 0) result.append(',');
+      result.append(entry);
     }
     return result.toString();
   }
 
-  // True on the most recent saved network, where the last good address last worked.
-  public static boolean sameNetwork(String currentGateway, String savedGateway) {
-    String current = clean(currentGateway);
-    List<String> list = gateways(savedGateway);
-    return !current.isEmpty() && !list.isEmpty() && current.equals(list.get(0));
+  // True when the current access point is one of the saved ones.
+  public static boolean knownBssid(String current, String saved) {
+    String bssid = normalBssid(current);
+    return !bssid.isEmpty() && bssids(saved).contains(bssid);
   }
 
-  // True when the current gateway matches any saved gateway.
-  public static boolean knownNetwork(String currentGateway, String savedGateways) {
-    String current = clean(currentGateway);
-    return !current.isEmpty() && gateways(savedGateways).contains(current);
+  // True when the current access point is the most recent saved one.
+  public static boolean latestBssid(String current, String saved) {
+    String bssid = normalBssid(current);
+    List<String> list = bssids(saved);
+    return !bssid.isEmpty() && !list.isEmpty() && bssid.equals(list.get(0));
+  }
+
+  // Scan a known access point only if no candidate connected and no typed address answered.
+  public static boolean mayScan(boolean found, boolean trustedAnswered, boolean serialKnown,
+                                String bssid, String savedBssids) {
+    return !found && !trustedAnswered && serialKnown && knownBssid(bssid, savedBssids);
   }
 
   // The hosts to scan around "address" (an int in network order) for a subnet prefix length:

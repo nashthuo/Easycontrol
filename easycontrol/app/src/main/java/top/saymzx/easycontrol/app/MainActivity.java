@@ -23,6 +23,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.helper.DeviceListAdapter;
 import top.saymzx.easycontrol.app.helper.FileSender;
+import top.saymzx.easycontrol.app.helper.LocationAccess;
 
 public class MainActivity extends EnglishActivity {
   private static final int PICK_FILE = 1;
@@ -72,8 +73,13 @@ public class MainActivity extends EnglishActivity {
   @Override
   protected void onResume() {
     super.onResume();
-    if (Settings.canDrawOverlays(this)) openPendingOrDefault();
-    else checkPermission();
+    if (Settings.canDrawOverlays(this)) {
+      if (!AppData.setting.getAskedLocation() && !LocationAccess.granted(this)
+        && deviceListAdapter.getCount() > 0) LocationAccess.askOnce(this);
+      openPendingOrDefault();
+    } else {
+      checkPermission();
+    }
   }
 
   @Override
