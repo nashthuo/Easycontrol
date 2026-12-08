@@ -70,11 +70,11 @@ public class DbHelper extends SQLiteOpenHelper {
   // while the row still has the two addresses the connection used: after an edit to another phone,
   // a late connection to the old phone changes nothing. True when the row was written.
   public boolean saveDiscovery(int id, String address, String fallbackAddress, String serial,
-                               String lastAddress, String lastGateway) {
+                               String lastAddress, String knownBssids) {
     ContentValues values = new ContentValues();
     values.put("serial", serial);
     values.put("lastAddress", lastAddress);
-    values.put("lastGateway", lastGateway);
+    values.put("lastGateway", knownBssids);
     return getWritableDatabase().update(TABLE, values,
       "id = ? AND IFNULL(address, '') = ? AND IFNULL(fallbackAddress, '') = ?",
       new String[]{String.valueOf(id), address == null ? "" : address,
@@ -94,7 +94,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("appPackage", device.appPackage);
     values.put("serial", device.serial);
     values.put("lastAddress", device.lastAddress);
-    values.put("lastGateway", device.lastGateway);
+    values.put("lastGateway", device.knownBssids);
     values.put("maxSize", device.maxSize);
     values.put("maxFps", device.maxFps);
     values.put("maxVideoBit", device.maxVideoBit);
@@ -117,7 +117,7 @@ public class DbHelper extends SQLiteOpenHelper {
     device.appPackage = cursor.getString(cursor.getColumnIndexOrThrow("appPackage"));
     device.serial = cursor.getString(cursor.getColumnIndexOrThrow("serial"));
     device.lastAddress = cursor.getString(cursor.getColumnIndexOrThrow("lastAddress"));
-    device.lastGateway = cursor.getString(cursor.getColumnIndexOrThrow("lastGateway"));
+    device.knownBssids = cursor.getString(cursor.getColumnIndexOrThrow("lastGateway"));
     return device;
   }
 }

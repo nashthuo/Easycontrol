@@ -80,4 +80,10 @@
   <string name="set_add_black_screen">Add Black screen to home</string>
   <string name="set_add_night_clock">Add Night clock to home</string>
   <string name="toast_shortcut_unsupported">This launcher cannot add a shortcut to the home screen.</string>
+  <string name="finder_needs_location">Find the phone by itself needs Location. Tap to turn it on.</string>
+  <string name="location_title">Find the phone by itself</string>
+  <string name="location_message">Easycontrol EN can find your phone on Wi-Fi networks where it connected before. Android shows the Wi-Fi access point only to apps with Location. Without it, the app uses only the addresses you typed.</string>
+  <string name="location_allow">Allow</string>
+  <string name="location_not_now">Not now</string>
+  <string name="location_settings_missing">Could not open the settings.</string>
 </resources>

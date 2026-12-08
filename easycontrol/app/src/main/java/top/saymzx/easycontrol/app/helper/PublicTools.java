@@ -85,6 +85,13 @@ public class PublicTools {
     itemAddDeviceBinding.address.setText(device.address);
     itemAddDeviceBinding.scanNetwork.setOnClickListener(v -> scanNetwork(context, dialog, itemAddDeviceBinding));
     itemAddDeviceBinding.fallbackAddress.setText(device.fallbackAddress);
+    // Location is needed to read the Wi-Fi access point that "find the phone by itself" uses.
+    if (LanScanner.wifiBssid(context).isEmpty() && LocationAccess.missing(context)) {
+      itemAddDeviceBinding.finderLocation.setVisibility(View.VISIBLE);
+      if (context instanceof Activity) {
+        itemAddDeviceBinding.finderLocation.setOnClickListener(view -> LocationAccess.fix((Activity) context));
+      }
+    }
     itemAddDeviceBinding.isAudio.setChecked(device.isAudio);
     itemAddDeviceBinding.appPackage.setText(device.appPackage);
     ArrayAdapter<String> maxSizeAdapter = new ArrayAdapter<>(context, R.layout.item_spinner_item, maxSizeList);
@@ -132,7 +139,7 @@ public class PublicTools {
       if (address.equals(device.address) && fallbackAddress.equals(device.fallbackAddress)) {
         newDevice.serial = device.serial;
         newDevice.lastAddress = device.lastAddress;
-        newDevice.lastGateway = device.lastGateway;
+        newDevice.knownBssids = device.knownBssids;
       }
       if (newDevice.id != null) AppData.dbHelper.update(newDevice);
       else AppData.dbHelper.insert(newDevice);

@@ -23,6 +23,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.helper.DeviceListAdapter;
 import top.saymzx.easycontrol.app.helper.FileSender;
+import top.saymzx.easycontrol.app.helper.LocationAccess;
 
 public class MainActivity extends EnglishActivity {
   private static final int PICK_FILE = 1;
@@ -34,6 +35,8 @@ public class MainActivity extends EnglishActivity {
   private boolean needStartDefault = true;
   private int pendingOpenDeviceId = -1;
   private int pendingFileDeviceId = -1;
+  // While the Location explanation shows, no mirror opens: its window would cover the dialog.
+  private boolean locationDialogOpen = false;
 
   private ActivityMainBinding mainActivity;
 
@@ -72,8 +75,32 @@ public class MainActivity extends EnglishActivity {
   @Override
   protected void onResume() {
     super.onResume();
-    if (Settings.canDrawOverlays(this)) openPendingOrDefault();
-    else checkPermission();
+    if (Settings.canDrawOverlays(this)) {
+      if (!locationDialogOpen && !AppData.setting.getAskedLocation() && !LocationAccess.granted(this)
+        && deviceListAdapter.getCount() > 0) {
+        locationDialogOpen = LocationAccess.askOnce(this, this::onLocationDialogClosed);
+      }
+      if (!locationDialogOpen) openPendingOrDefault();
+    } else {
+      checkPermission();
+    }
+  }
+
+  // After "Allow", Android shows its prompt and onResume (or onRequestPermissionsResult) opens
+  // the mirror. After "Not now", nothing else follows, so the mirror opens here.
+  private void onLocationDialogClosed(boolean allowed) {
+    locationDialogOpen = false;
+    if (allowed || isFinishing() || isDestroyed() || !Settings.canDrawOverlays(this)) return;
+    openPendingOrDefault();
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    // Android shows no prompt after "Don't ask again", so onResume may not run again.
+    if (LocationAccess.isRequest(requestCode) && !locationDialogOpen && Settings.canDrawOverlays(this)) {
+      openPendingOrDefault();
+    }
   }
 
   @Override
@@ -110,7 +137,8 @@ public class MainActivity extends EnglishActivity {
   }
 
   public void openDevice(int id) {
-    if (queueOpen(id) && Settings.canDrawOverlays(this)) openPendingOrDefault();
+    // While the Location dialog shows, the request waits; the dialog's close opens it.
+    if (queueOpen(id) && Settings.canDrawOverlays(this) && !locationDialogOpen) openPendingOrDefault();
   }
 
   private boolean queueOpen(int id) {

@@ -15,9 +15,9 @@ public class Device {
   public String serial = "";
   // The last address that connected to this phone.
   public String lastAddress = "";
-  // The Wi-Fi gateway of the network at the last good connection ("" = none). Address 4 and the
-  // subnet scan are used only while the tablet is on that same network.
-  public String lastGateway = "";
+  // Wi-Fi access points (BSSID, lower case) where the phone connected.
+  // Most recent first, comma separated, at most 5. Old gateway IP values are ignored.
+  public String knownBssids = "";
 
   public Device(Integer id, String name, String address, String fallbackAddress, boolean isAudio,
                 Integer maxSize, Integer maxFps, Integer maxVideoBit, boolean setResolution) {
