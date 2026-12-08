@@ -11,20 +11,24 @@ public class AddressPlanSelfTest {
   private static int checks;
 
   public static void main(String[] args) {
+    String homeAp = "aa:bb:cc:00:00:01";
+    String hotspotAp = "aa:bb:cc:00:00:02";
+    String unknown = AddressPlan.NO_BSSID;
+
     // Order and duplicates.
-    same(AddressPlan.candidates("10.0.0.5:5555", "100.64.0.9:5555", "192.168.43.1", "10.0.0.77:5555", true, true),
+    same(AddressPlan.candidates("10.0.0.5:5555", "100.64.0.9:5555", "192.168.43.1", "10.0.0.77:5555", true, homeAp, homeAp),
       "10.0.0.5:5555", "100.64.0.9:5555", "192.168.43.1:5555", "10.0.0.77:5555");
-    same(AddressPlan.candidates("10.0.0.5:5555", "10.0.0.5:5555", "10.0.0.5", "10.0.0.5:5555", true, true),
+    same(AddressPlan.candidates("10.0.0.5:5555", "10.0.0.5:5555", "10.0.0.5", "10.0.0.5:5555", true, homeAp, homeAp),
       "10.0.0.5:5555");
-    same(AddressPlan.candidates(" a:5555 ", "", null, "", true, true), "a:5555");
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "c:5555", false, true), "a:5555", "b:5555");
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "192.168.43.1:5555", true, true),
+    same(AddressPlan.candidates(" a:5555 ", "", null, "", true, homeAp, homeAp), "a:5555");
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "c:5555", false, homeAp, homeAp), "a:5555", "b:5555");
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "192.168.43.1:5555", true, homeAp, homeAp),
       "a:5555", "b:5555", "192.168.43.1:5555");
-    same(AddressPlan.candidates("a", "b", "192.168.43.1", "c:1", true, true), "a", "b", "c:1");
-    same(AddressPlan.candidates("a:5037", "", "192.168.1.1", "", true, true), "a:5037", "192.168.1.1:5037");
+    same(AddressPlan.candidates("a", "b", "192.168.43.1", "c:1", true, homeAp, homeAp), "a", "b", "c:1");
+    same(AddressPlan.candidates("a:5037", "", "192.168.1.1", "", true, homeAp, homeAp), "a:5037", "192.168.1.1:5037");
 
     // Choice: first in list order that answered, not first to answer.
-    List<String> list = AddressPlan.candidates("a:1", "b:1", "9.9.9.9", "c:1", true, true);
+    List<String> list = AddressPlan.candidates("a:1", "b:1", "9.9.9.9", "c:1", true, homeAp, homeAp);
     same(AddressPlan.answeredInOrder(list, new boolean[]{false, true, true, true}), "b:1", "9.9.9.9:1", "c:1");
     same(AddressPlan.answeredInOrder(list, new boolean[]{false, false, false, false}));
     same(AddressPlan.answeredInOrder(list, new boolean[]{true}), "a:1");
@@ -60,67 +64,68 @@ public class AddressPlanSelfTest {
       "d:1", "e:1");
     same(AddressPlan.newHosts(Collections.<String>emptyList(), null, 4));
 
-    // The last good address only joins on the same Wi-Fi network. The gateway host always joins.
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "c:5555", true, false),
-      "a:5555", "b:5555", "192.168.43.1:5555");
-    same(AddressPlan.candidates("a:5555", "", "", "c:5555", true, false), "a:5555");
-    yes(AddressPlan.sameNetwork("192.168.1.1", " 192.168.1.1 "));
-    no(AddressPlan.sameNetwork("192.168.1.1", "192.168.2.1"));
-    no(AddressPlan.sameNetwork("", ""));
-    no(AddressPlan.sameNetwork(null, null));
-    no(AddressPlan.sameNetwork("192.168.1.1", ""));
-    no(AddressPlan.sameNetwork("", "192.168.1.1"));
+    // BSSID format and saved list.
+    eq(homeAp, AddressPlan.normalBssid("AA:BB:CC:00:00:01"));
+    eq(homeAp, AddressPlan.normalBssid("  aa:bb:cc:00:00:01  "));
+    for (String invalid : Arrays.asList(null, "", unknown, " " + unknown + " ", "00:00:00:00:00:00",
+      "FF:FF:FF:FF:FF:FF", "aa:bb:cc:00:01", "aa:bb:cc:00:00:00:01", "aa-bb-cc-00-00-01",
+      "aa:bb:gg:00:00:01", "192.168.1.1", "<unknown ssid>")) {
+      eq("", AddressPlan.normalBssid(invalid));
+    }
+    same(AddressPlan.bssids("192.168.1.1," + homeAp), homeAp);
+    same(AddressPlan.bssids(" AA:BB:CC:00:00:01 ," + homeAp + "," + hotspotAp), homeAp, hotspotAp);
+    same(AddressPlan.bssids(null));
+    same(AddressPlan.bssids(""));
+    eq(homeAp, AddressPlan.rememberBssid("192.168.1.1", homeAp, AddressPlan.BSSID_LIMIT));
+    eq(homeAp, AddressPlan.rememberBssid("192.168.1.1," + homeAp, unknown, AddressPlan.BSSID_LIMIT));
+    eq("", AddressPlan.rememberBssid(homeAp, hotspotAp, 0));
 
-    // Up to 3 saved networks, most recent first.
-    same(AddressPlan.gateways("a, b ,,a"), "a", "b");
-    same(AddressPlan.gateways(null));
-    same(AddressPlan.gateways(""));
-    same(AddressPlan.gateways("192.168.1.1"), "192.168.1.1");
-    eq("192.168.1.1", AddressPlan.rememberGateway("", "192.168.1.1", 3));
-    eq("192.168.43.1,192.168.1.1", AddressPlan.rememberGateway("192.168.1.1", "192.168.43.1", 3));
-    eq("b,a,c", AddressPlan.rememberGateway("a,b,c", "b", 3));
-    eq("d,a,b", AddressPlan.rememberGateway("a,b,c", "d", 3));
-    eq("a,b", AddressPlan.rememberGateway(" a , ,a,b", "", 3));
-    eq("", AddressPlan.rememberGateway(null, null, 3));
-    eq("e,a", AddressPlan.rememberGateway("a,b,c,d", "e", 2));
-    eq("a,b,c", AddressPlan.rememberGateway("a,b,c", "a", 3));
-    eq("a", AddressPlan.rememberGateway("a", "x,y", 3));
-    eq("", AddressPlan.rememberGateway("a,b", "c", 0));
-    yes(AddressPlan.sameNetwork("a", "a,b"));
-    no(AddressPlan.sameNetwork("b", "a,b"));
-    no(AddressPlan.sameNetwork("", "a,b"));
-    yes(AddressPlan.sameNetwork(" a ", " a ,b"));
-    yes(AddressPlan.knownNetwork("b", "a,b,c"));
-    yes(AddressPlan.knownNetwork("c", "a,b,c"));
-    no(AddressPlan.knownNetwork("d", "a,b,c"));
-    no(AddressPlan.knownNetwork("", "a,b"));
-    no(AddressPlan.knownNetwork(null, "a"));
-    no(AddressPlan.knownNetwork("a", ""));
-    no(AddressPlan.knownNetwork("a", null));
-    yes(AddressPlan.knownNetwork("192.168.1.1", "192.168.1.1"));
+    // Home, then the phone hotspot, then home again.
+    String saved = AddressPlan.rememberBssid("", homeAp, AddressPlan.BSSID_LIMIT);
+    saved = AddressPlan.rememberBssid(saved, hotspotAp, AddressPlan.BSSID_LIMIT);
+    eq(hotspotAp + "," + homeAp, saved);
+    yes(AddressPlan.knownBssid(homeAp, saved));
+    yes(AddressPlan.latestBssid(hotspotAp, saved));
+    no(AddressPlan.latestBssid(homeAp, saved));
+    no(AddressPlan.knownBssid(unknown, saved));
+    no(AddressPlan.latestBssid("", saved));
+    no(AddressPlan.knownBssid(homeAp, null));
+    no(AddressPlan.latestBssid(homeAp, ""));
+    no(AddressPlan.knownBssid("192.168.1.1", "192.168.1.1"));
+    no(AddressPlan.latestBssid("192.168.1.1", "192.168.1.1"));
 
-    // Home, then the phone's hotspot, then home again: no address 4 at home, but the scan is on.
-    String saved = AddressPlan.rememberGateway("", "192.168.1.1", 3);
-    saved = AddressPlan.rememberGateway(saved, "192.168.43.1", 3);
-    no(AddressPlan.sameNetwork("192.168.1.1", saved));
-    yes(AddressPlan.knownNetwork("192.168.1.1", saved));
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "192.168.43.1:5555", true,
-      AddressPlan.sameNetwork("192.168.1.1", saved)), "a:5555", "b:5555", "192.168.1.1:5555");
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "c:5555", true, homeAp, saved),
+      "a:5555", "b:5555", "192.168.1.1:5555");
     same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "192.168.43.1:5555", true,
-      AddressPlan.sameNetwork("192.168.43.1", saved)), "a:5555", "b:5555", "192.168.43.1:5555");
-    // The scan finds the phone at home: home is the most recent network again, address 4 joins.
-    saved = AddressPlan.rememberGateway(saved, "192.168.1.1", 3);
-    eq("192.168.1.1,192.168.43.1", saved);
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "192.168.1.77:5555", true,
-      AddressPlan.sameNetwork("192.168.1.1", saved)),
-      "a:5555", "b:5555", "192.168.1.1:5555", "192.168.1.77:5555");
-    // No Wi-Fi (empty gateway): the list stays as it is, and nothing matches.
-    eq(saved, AddressPlan.rememberGateway(saved, "", 3));
-    no(AddressPlan.sameNetwork("", saved));
-    no(AddressPlan.knownNetwork("", saved));
-    String fourth = AddressPlan.rememberGateway("c,b,a", "d", 3);
-    eq("d,c,b", fourth);
-    no(AddressPlan.knownNetwork("a", fourth));
+      hotspotAp, saved), "a:5555", "b:5555", "192.168.43.1:5555");
+    same(AddressPlan.candidates("a:5555", "", "", "c:5555", true, homeAp, saved), "a:5555");
+    for (String unfamiliar : Arrays.asList(unknown, "", "aa:bb:cc:00:00:03")) {
+      same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "c:5555", true, unfamiliar, saved),
+        "a:5555", "b:5555");
+    }
+    yes(AddressPlan.mayScan(false, false, true, homeAp, saved));
+    no(AddressPlan.mayScan(true, false, true, homeAp, saved));
+    no(AddressPlan.mayScan(false, true, true, homeAp, saved));
+    no(AddressPlan.mayScan(false, false, false, homeAp, saved));
+    no(AddressPlan.mayScan(false, false, true, unknown, saved));
+    no(AddressPlan.mayScan(false, false, true, "aa:bb:cc:00:00:03", saved));
+
+    // A connection at home makes home the most recent access point again.
+    saved = AddressPlan.rememberBssid(saved, homeAp, AddressPlan.BSSID_LIMIT);
+    eq(homeAp + "," + hotspotAp, saved);
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "c:5555", true, homeAp, saved),
+      "a:5555", "b:5555", "192.168.1.1:5555", "c:5555");
+    eq(saved, AddressPlan.rememberBssid(saved, "", AddressPlan.BSSID_LIMIT));
+    for (int index = 3; index <= 6; index++) {
+      saved = AddressPlan.rememberBssid(saved, "aa:bb:cc:00:00:0" + index, AddressPlan.BSSID_LIMIT);
+    }
+    same(AddressPlan.bssids(saved), "aa:bb:cc:00:00:06", "aa:bb:cc:00:00:05",
+      "aa:bb:cc:00:00:04", "aa:bb:cc:00:00:03", homeAp);
+    no(AddressPlan.knownBssid(hotspotAp, saved));
+    // The limit holds also when the current access point is unknown, and old IP values go.
+    eq("aa:bb:cc:00:00:06,aa:bb:cc:00:00:05", AddressPlan.rememberBssid(
+      "192.168.1.1,aa:bb:cc:00:00:06,10.0.0.1,aa:bb:cc:00:00:05,aa:bb:cc:00:00:04", unknown, 2));
+    eq(hotspotAp + "," + homeAp, AddressPlan.rememberBssid(homeAp + ",192.168.43.1", hotspotAp, 5));
 
     // Scan range: the own subnet, never wider than a /24, nothing below /16 or above /30.
     int home = AddressPlan.intFromBytes(new byte[]{(byte) 192, (byte) 168, 1, 77});

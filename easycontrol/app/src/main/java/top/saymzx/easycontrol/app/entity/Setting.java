@@ -140,6 +140,23 @@ public final class Setting {
     sharedPreferences.edit().putString("videoDecoder", name).apply();
   }
 
+  public boolean getAskedLocation() {
+    return sharedPreferences.getBoolean("askedLocation", false);
+  }
+
+  public void setAskedLocation(boolean value) {
+    sharedPreferences.edit().putBoolean("askedLocation", value).apply();
+  }
+
+  // True after the app called requestPermissions for Location at least once.
+  public boolean getRequestedLocation() {
+    return sharedPreferences.getBoolean("requestedLocation", false);
+  }
+
+  public void setRequestedLocation(boolean value) {
+    sharedPreferences.edit().putBoolean("requestedLocation", value).apply();
+  }
+
   public Setting(Context context) {
     this(context.getSharedPreferences("setting", Context.MODE_PRIVATE));
   }

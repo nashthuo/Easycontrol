@@ -7,6 +7,8 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 
 import java.io.IOException;
 import java.net.Inet4Address;
@@ -22,7 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-final class LanScanner {
+public final class LanScanner {
   private static final int ADB_PORT = 5555;
   private static final int CONNECT_TIMEOUT_MS = 400;
   private static final int SCAN_TIMEOUT_MS = 5000;
@@ -51,6 +53,17 @@ final class LanScanner {
       }
     }
     return null;
+  }
+
+  @SuppressWarnings("deprecation")
+  public static String wifiBssid(Context context) {
+    try {
+      WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+      WifiInfo info = wifi == null ? null : wifi.getConnectionInfo();
+      return AddressPlan.normalBssid(info == null ? null : info.getBSSID());
+    } catch (RuntimeException ignored) {
+      return "";
+    }
   }
 
   // The default-route gateway of the Wi-Fi network, as dotted text. When the tablet is joined to
