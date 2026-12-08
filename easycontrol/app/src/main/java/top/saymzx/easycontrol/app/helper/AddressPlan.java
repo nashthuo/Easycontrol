@@ -7,6 +7,7 @@ import java.util.List;
 // main() self-test (tools/AddressPlanSelfTest.java) can run it without a device.
 public final class AddressPlan {
   public static final int DEFAULT_PORT = 5555;
+  public static final int GATEWAY_LIMIT = 3;
 
   private AddressPlan() {
   }
@@ -17,9 +18,10 @@ public final class AddressPlan {
 
   // Order: 1 first address, 2 fallback address, 3 Wi-Fi gateway (the phone is the hotspot),
   // 4 last address that worked. Addresses 3 and 4 only join when a phone serial is saved,
-  // because without it they could not be checked. Address 4 also needs "sameNetwork": on another
-  // Wi-Fi network the old address can be a stranger, and the tablet signs its adb key for any
-  // host it opens before the serial check. No empty entries, no duplicates.
+  // because without it they could not be checked. Address 4 also needs "sameNetwork": the current
+  // gateway is the most recent saved gateway, the network where address 4 last worked. On another
+  // network the old address can be a stranger, and the tablet signs its adb key for any host it
+  // opens before the serial check. No empty entries, no duplicates.
   public static List<String> candidates(String first, String fallback, String gatewayHost,
                                         String lastGood, boolean serialKnown, boolean sameNetwork) {
     List<String> list = new ArrayList<>(4);
@@ -33,11 +35,41 @@ public final class AddressPlan {
     return list;
   }
 
-  // True when the tablet is on the Wi-Fi network where the phone last connected: the current
-  // Wi-Fi gateway equals the saved one. An empty gateway (no Wi-Fi, or never saved) is never the same.
+  // Read saved gateways in order, with no empty entries or duplicates.
+  public static List<String> gateways(String saved) {
+    List<String> list = new ArrayList<>();
+    for (String entry : clean(saved).split(",")) add(list, entry);
+    return list;
+  }
+
+  // Move a valid current gateway to the front and save up to limit entries.
+  public static String rememberGateway(String saved, String current, int limit) {
+    if (limit < 1) return "";
+    List<String> list = gateways(saved);
+    String gateway = clean(current);
+    if (!gateway.isEmpty() && gateway.indexOf(',') < 0) {
+      list.remove(gateway);
+      list.add(0, gateway);
+    }
+    StringBuilder result = new StringBuilder();
+    for (int index = 0; index < Math.min(list.size(), limit); index++) {
+      if (index > 0) result.append(',');
+      result.append(list.get(index));
+    }
+    return result.toString();
+  }
+
+  // True on the most recent saved network, where the last good address last worked.
   public static boolean sameNetwork(String currentGateway, String savedGateway) {
     String current = clean(currentGateway);
-    return !current.isEmpty() && current.equals(clean(savedGateway));
+    List<String> list = gateways(savedGateway);
+    return !current.isEmpty() && !list.isEmpty() && current.equals(list.get(0));
+  }
+
+  // True when the current gateway matches any saved gateway.
+  public static boolean knownNetwork(String currentGateway, String savedGateways) {
+    String current = clean(currentGateway);
+    return !current.isEmpty() && gateways(savedGateways).contains(current);
   }
 
   // The hosts to scan around "address" (an int in network order) for a subnet prefix length:

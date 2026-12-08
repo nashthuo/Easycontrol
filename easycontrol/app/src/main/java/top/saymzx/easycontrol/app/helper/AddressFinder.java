@@ -28,8 +28,9 @@ import top.saymzx.easycontrol.app.entity.Device;
 // Probe the candidates in parallel, use the first one (in list order) that connects, and scan
 // the own subnet only when neither typed address answers. An address that is not address 1 or 2 is used only when
 // the adb device on it has the serial that was saved for this phone. The tablet signs its adb key for a host
-// before it can read the serial, so the last good address and the scan are used only on the Wi-Fi network
-// where the phone last connected (same gateway). The gateway host itself (the phone is the hotspot) is always tried.
+// before it can read the serial. Use the last good address only on the Wi-Fi network where it last
+// worked (the most recent saved gateway). Scan on any of the last 3 Wi-Fi networks where the phone
+// connected. The gateway host itself (the phone is the hotspot) is always tried.
 public final class AddressFinder {
   private static final String TAG = "EasycontrolFinder";
   private static final int PROBE_TIMEOUT_MS = 1500;
@@ -87,6 +88,7 @@ public final class AddressFinder {
     // Read even without a serial: a good connection saves it as the home network.
     String gateway = AddressPlan.clean(LanScanner.wifiGateway(context));
     boolean sameNetwork = AddressPlan.sameNetwork(gateway, device.lastGateway);
+    boolean knownNetwork = AddressPlan.knownNetwork(gateway, device.lastGateway);
     List<String> candidates = AddressPlan.candidates(first, fallback, gateway, device.lastAddress, serialKnown, sameNetwork);
     if (candidates.isEmpty()) throw new BadAddress();
 
@@ -114,7 +116,7 @@ public final class AddressFinder {
     } finally {
       workers.shutdownNow();
     }
-    if (found == null && !trustedAnswered && serialKnown && sameNetwork) {
+    if (found == null && !trustedAnswered && serialKnown && knownNetwork) {
       throwIfCancelled(cancel);
       List<String> scanned = LanScanner.findHosts(context, AddressPlan.portOrDefault(first), SCAN_TIMEOUT_MS);
       for (String address : AddressPlan.newHosts(candidates, scanned, MAX_SCAN_TRIES)) {
@@ -192,10 +194,10 @@ public final class AddressFinder {
         device.lastAddress = address;
         AppData.dbHelper.saveLastAddress(device.id, address);
       }
-      String network = AddressPlan.clean(gateway);
-      if (!network.equals(AddressPlan.clean(device.lastGateway))) {
-        device.lastGateway = network;
-        AppData.dbHelper.saveLastGateway(device.id, network);
+      String networks = AddressPlan.rememberGateway(device.lastGateway, gateway, AddressPlan.GATEWAY_LIMIT);
+      if (!networks.equals(AddressPlan.clean(device.lastGateway))) {
+        device.lastGateway = networks;
+        AppData.dbHelper.saveLastGateway(device.id, networks);
       }
     } catch (RuntimeException error) {
       Log.w(TAG, "Could not save the phone address", error);

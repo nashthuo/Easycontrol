@@ -71,6 +71,57 @@ public class AddressPlanSelfTest {
     no(AddressPlan.sameNetwork("192.168.1.1", ""));
     no(AddressPlan.sameNetwork("", "192.168.1.1"));
 
+    // Up to 3 saved networks, most recent first.
+    same(AddressPlan.gateways("a, b ,,a"), "a", "b");
+    same(AddressPlan.gateways(null));
+    same(AddressPlan.gateways(""));
+    same(AddressPlan.gateways("192.168.1.1"), "192.168.1.1");
+    eq("192.168.1.1", AddressPlan.rememberGateway("", "192.168.1.1", 3));
+    eq("192.168.43.1,192.168.1.1", AddressPlan.rememberGateway("192.168.1.1", "192.168.43.1", 3));
+    eq("b,a,c", AddressPlan.rememberGateway("a,b,c", "b", 3));
+    eq("d,a,b", AddressPlan.rememberGateway("a,b,c", "d", 3));
+    eq("a,b", AddressPlan.rememberGateway(" a , ,a,b", "", 3));
+    eq("", AddressPlan.rememberGateway(null, null, 3));
+    eq("e,a", AddressPlan.rememberGateway("a,b,c,d", "e", 2));
+    eq("a,b,c", AddressPlan.rememberGateway("a,b,c", "a", 3));
+    eq("a", AddressPlan.rememberGateway("a", "x,y", 3));
+    eq("", AddressPlan.rememberGateway("a,b", "c", 0));
+    yes(AddressPlan.sameNetwork("a", "a,b"));
+    no(AddressPlan.sameNetwork("b", "a,b"));
+    no(AddressPlan.sameNetwork("", "a,b"));
+    yes(AddressPlan.sameNetwork(" a ", " a ,b"));
+    yes(AddressPlan.knownNetwork("b", "a,b,c"));
+    yes(AddressPlan.knownNetwork("c", "a,b,c"));
+    no(AddressPlan.knownNetwork("d", "a,b,c"));
+    no(AddressPlan.knownNetwork("", "a,b"));
+    no(AddressPlan.knownNetwork(null, "a"));
+    no(AddressPlan.knownNetwork("a", ""));
+    no(AddressPlan.knownNetwork("a", null));
+    yes(AddressPlan.knownNetwork("192.168.1.1", "192.168.1.1"));
+
+    // Home, then the phone's hotspot, then home again: no address 4 at home, but the scan is on.
+    String saved = AddressPlan.rememberGateway("", "192.168.1.1", 3);
+    saved = AddressPlan.rememberGateway(saved, "192.168.43.1", 3);
+    no(AddressPlan.sameNetwork("192.168.1.1", saved));
+    yes(AddressPlan.knownNetwork("192.168.1.1", saved));
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "192.168.43.1:5555", true,
+      AddressPlan.sameNetwork("192.168.1.1", saved)), "a:5555", "b:5555", "192.168.1.1:5555");
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "192.168.43.1:5555", true,
+      AddressPlan.sameNetwork("192.168.43.1", saved)), "a:5555", "b:5555", "192.168.43.1:5555");
+    // The scan finds the phone at home: home is the most recent network again, address 4 joins.
+    saved = AddressPlan.rememberGateway(saved, "192.168.1.1", 3);
+    eq("192.168.1.1,192.168.43.1", saved);
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.1.1", "192.168.1.77:5555", true,
+      AddressPlan.sameNetwork("192.168.1.1", saved)),
+      "a:5555", "b:5555", "192.168.1.1:5555", "192.168.1.77:5555");
+    // No Wi-Fi (empty gateway): the list stays as it is, and nothing matches.
+    eq(saved, AddressPlan.rememberGateway(saved, "", 3));
+    no(AddressPlan.sameNetwork("", saved));
+    no(AddressPlan.knownNetwork("", saved));
+    String fourth = AddressPlan.rememberGateway("c,b,a", "d", 3);
+    eq("d,c,b", fourth);
+    no(AddressPlan.knownNetwork("a", fourth));
+
     // Scan range: the own subnet, never wider than a /24, nothing below /16 or above /30.
     int home = AddressPlan.intFromBytes(new byte[]{(byte) 192, (byte) 168, 1, 77});
     range(AddressPlan.scanRange(home, 24), "192.168.1.1", "192.168.1.254");
