@@ -17,18 +17,37 @@ public final class AddressPlan {
 
   // Order: 1 first address, 2 fallback address, 3 Wi-Fi gateway (the phone is the hotspot),
   // 4 last address that worked. Addresses 3 and 4 only join when a phone serial is saved,
-  // because without it they could not be checked. No empty entries, no duplicates.
+  // because without it they could not be checked. Address 4 also needs "sameNetwork": on another
+  // Wi-Fi network the old address can be a stranger, and the tablet signs its adb key for any
+  // host it opens before the serial check. No empty entries, no duplicates.
   public static List<String> candidates(String first, String fallback, String gatewayHost,
-                                        String lastGood, boolean serialKnown) {
+                                        String lastGood, boolean serialKnown, boolean sameNetwork) {
     List<String> list = new ArrayList<>(4);
     add(list, first);
     add(list, fallback);
     if (serialKnown) {
       String host = clean(gatewayHost);
       if (!host.isEmpty() && portOf(first) > 0) add(list, host + ":" + portOf(first));
-      add(list, lastGood);
+      if (sameNetwork) add(list, lastGood);
     }
     return list;
+  }
+
+  // True when the tablet is on the Wi-Fi network where the phone last connected: the current
+  // Wi-Fi gateway equals the saved one. An empty gateway (no Wi-Fi, or never saved) is never the same.
+  public static boolean sameNetwork(String currentGateway, String savedGateway) {
+    String current = clean(currentGateway);
+    return !current.isEmpty() && current.equals(clean(savedGateway));
+  }
+
+  // The hosts to scan around "address" (an int in network order) for a subnet prefix length:
+  // {first, last}, or null when there is nothing safe to scan. Never wider than a /24, and
+  // never a prefix below /16 or above /30. The network and broadcast addresses are left out.
+  public static int[] scanRange(int address, int prefixLength) {
+    if (prefixLength < 16 || prefixLength > 30) return null;
+    int prefix = Math.max(prefixLength, 24);
+    int mask = -1 << (32 - prefix);
+    return new int[]{(address & mask) + 1, (address | ~mask) - 1};
   }
 
   // Addresses 1 and 2 are the ones the user typed. They need no serial check.

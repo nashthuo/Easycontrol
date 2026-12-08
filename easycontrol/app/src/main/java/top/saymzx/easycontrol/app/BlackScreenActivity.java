@@ -9,6 +9,8 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 
+import top.saymzx.easycontrol.app.client.Client;
+
 // Pure black screen for a tablet with no working power button. It keeps the screen on and sets
 // the brightness of this window only. It never writes a system setting.
 public class BlackScreenActivity extends EnglishActivity {
@@ -22,6 +24,15 @@ public class BlackScreenActivity extends EnglishActivity {
     super.onCreate(savedInstanceState);
     prepareWindow(this, brightness());
     setContentView(buildContent());
+  }
+
+  // Close every open mirror first. A full mirror that loses focus turns into a floating overlay
+  // window that keeps the screen on, takes touches and decodes video: it would draw over this
+  // screen all night. Night clock inherits this.
+  @Override
+  protected void onStart() {
+    super.onStart();
+    Client.releaseAll();
   }
 
   // Window brightness only. 0.0f is the lowest the window can ask for.

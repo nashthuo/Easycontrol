@@ -12,7 +12,7 @@ import top.saymzx.easycontrol.app.entity.Device;
 
 public class DbHelper extends SQLiteOpenHelper {
   private static final String TABLE = "DevicesDb";
-  private static final int VERSION = 4;
+  private static final int VERSION = 5;
 
   public DbHelper(Context context) {
     super(context, "app.db", null, VERSION);
@@ -24,7 +24,7 @@ public class DbHelper extends SQLiteOpenHelper {
       + " name TEXT, address TEXT, isAudio INTEGER, maxSize INTEGER, maxFps INTEGER,"
       + " maxVideoBit INTEGER, setResolution INTEGER, fallbackAddress TEXT NOT NULL DEFAULT '',"
       + " appPackage TEXT NOT NULL DEFAULT '', serial TEXT NOT NULL DEFAULT '',"
-      + " lastAddress TEXT NOT NULL DEFAULT '')");
+      + " lastAddress TEXT NOT NULL DEFAULT '', lastGateway TEXT NOT NULL DEFAULT '')");
   }
 
   @Override
@@ -33,11 +33,13 @@ public class DbHelper extends SQLiteOpenHelper {
       db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN fallbackAddress TEXT NOT NULL DEFAULT ''");
     if (oldVersion < 3)
       db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN appPackage TEXT NOT NULL DEFAULT ''");
-    // Version 4 only adds columns, so every saved row is kept.
+    // Versions 4 and 5 only add columns, so every saved row is kept.
     if (oldVersion < 4) {
       db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN serial TEXT NOT NULL DEFAULT ''");
       db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN lastAddress TEXT NOT NULL DEFAULT ''");
     }
+    if (oldVersion < 5)
+      db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN lastGateway TEXT NOT NULL DEFAULT ''");
   }
 
   public ArrayList<Device> getAll() {
@@ -77,6 +79,12 @@ public class DbHelper extends SQLiteOpenHelper {
     getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
   }
 
+  public void saveLastGateway(int id, String gateway) {
+    ContentValues values = new ContentValues();
+    values.put("lastGateway", gateway);
+    getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+  }
+
   public void delete(Device device) {
     getWritableDatabase().delete(TABLE, "id = ?", new String[]{String.valueOf(device.id)});
   }
@@ -90,6 +98,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("appPackage", device.appPackage);
     values.put("serial", device.serial);
     values.put("lastAddress", device.lastAddress);
+    values.put("lastGateway", device.lastGateway);
     values.put("maxSize", device.maxSize);
     values.put("maxFps", device.maxFps);
     values.put("maxVideoBit", device.maxVideoBit);
@@ -112,6 +121,7 @@ public class DbHelper extends SQLiteOpenHelper {
     device.appPackage = cursor.getString(cursor.getColumnIndexOrThrow("appPackage"));
     device.serial = cursor.getString(cursor.getColumnIndexOrThrow("serial"));
     device.lastAddress = cursor.getString(cursor.getColumnIndexOrThrow("lastAddress"));
+    device.lastGateway = cursor.getString(cursor.getColumnIndexOrThrow("lastGateway"));
     return device;
   }
 }

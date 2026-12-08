@@ -12,19 +12,19 @@ public class AddressPlanSelfTest {
 
   public static void main(String[] args) {
     // Order and duplicates.
-    same(AddressPlan.candidates("10.0.0.5:5555", "100.64.0.9:5555", "192.168.43.1", "10.0.0.77:5555", true),
+    same(AddressPlan.candidates("10.0.0.5:5555", "100.64.0.9:5555", "192.168.43.1", "10.0.0.77:5555", true, true),
       "10.0.0.5:5555", "100.64.0.9:5555", "192.168.43.1:5555", "10.0.0.77:5555");
-    same(AddressPlan.candidates("10.0.0.5:5555", "10.0.0.5:5555", "10.0.0.5", "10.0.0.5:5555", true),
+    same(AddressPlan.candidates("10.0.0.5:5555", "10.0.0.5:5555", "10.0.0.5", "10.0.0.5:5555", true, true),
       "10.0.0.5:5555");
-    same(AddressPlan.candidates(" a:5555 ", "", null, "", true), "a:5555");
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "c:5555", false), "a:5555", "b:5555");
-    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "192.168.43.1:5555", true),
+    same(AddressPlan.candidates(" a:5555 ", "", null, "", true, true), "a:5555");
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "c:5555", false, true), "a:5555", "b:5555");
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "192.168.43.1:5555", true, true),
       "a:5555", "b:5555", "192.168.43.1:5555");
-    same(AddressPlan.candidates("a", "b", "192.168.43.1", "c:1", true), "a", "b", "c:1");
-    same(AddressPlan.candidates("a:5037", "", "192.168.1.1", "", true), "a:5037", "192.168.1.1:5037");
+    same(AddressPlan.candidates("a", "b", "192.168.43.1", "c:1", true, true), "a", "b", "c:1");
+    same(AddressPlan.candidates("a:5037", "", "192.168.1.1", "", true, true), "a:5037", "192.168.1.1:5037");
 
     // Choice: first in list order that answered, not first to answer.
-    List<String> list = AddressPlan.candidates("a:1", "b:1", "9.9.9.9", "c:1", true);
+    List<String> list = AddressPlan.candidates("a:1", "b:1", "9.9.9.9", "c:1", true, true);
     same(AddressPlan.answeredInOrder(list, new boolean[]{false, true, true, true}), "b:1", "9.9.9.9:1", "c:1");
     same(AddressPlan.answeredInOrder(list, new boolean[]{false, false, false, false}));
     same(AddressPlan.answeredInOrder(list, new boolean[]{true}), "a:1");
@@ -60,7 +60,44 @@ public class AddressPlanSelfTest {
       "d:1", "e:1");
     same(AddressPlan.newHosts(Collections.<String>emptyList(), null, 4));
 
+    // The last good address only joins on the same Wi-Fi network. The gateway host always joins.
+    same(AddressPlan.candidates("a:5555", "b:5555", "192.168.43.1", "c:5555", true, false),
+      "a:5555", "b:5555", "192.168.43.1:5555");
+    same(AddressPlan.candidates("a:5555", "", "", "c:5555", true, false), "a:5555");
+    yes(AddressPlan.sameNetwork("192.168.1.1", " 192.168.1.1 "));
+    no(AddressPlan.sameNetwork("192.168.1.1", "192.168.2.1"));
+    no(AddressPlan.sameNetwork("", ""));
+    no(AddressPlan.sameNetwork(null, null));
+    no(AddressPlan.sameNetwork("192.168.1.1", ""));
+    no(AddressPlan.sameNetwork("", "192.168.1.1"));
+
+    // Scan range: the own subnet, never wider than a /24, nothing below /16 or above /30.
+    int home = AddressPlan.intFromBytes(new byte[]{(byte) 192, (byte) 168, 1, 77});
+    range(AddressPlan.scanRange(home, 24), "192.168.1.1", "192.168.1.254");
+    range(AddressPlan.scanRange(home, 16), "192.168.1.1", "192.168.1.254");
+    range(AddressPlan.scanRange(home, 20), "192.168.1.1", "192.168.1.254");
+    range(AddressPlan.scanRange(home, 28), "192.168.1.65", "192.168.1.78");
+    range(AddressPlan.scanRange(home, 30), "192.168.1.77", "192.168.1.78");
+    range(AddressPlan.scanRange(AddressPlan.intFromBytes(new byte[]{10, 0, 0, 5}), 8));
+    range(AddressPlan.scanRange(home, 15));
+    range(AddressPlan.scanRange(home, 31));
+    range(AddressPlan.scanRange(home, 32));
+    range(AddressPlan.scanRange(AddressPlan.intFromBytes(new byte[]{127, (byte) 255, (byte) 255, 9}), 24),
+      "127.255.255.1", "127.255.255.254");
+
     System.out.println("AddressPlanSelfTest OK (" + checks + " checks)");
+  }
+
+  private static void range(int[] actual, String... expected) {
+    checks++;
+    if (expected.length == 0) {
+      if (actual != null) throw new AssertionError("expected no range");
+      return;
+    }
+    if (actual == null || !AddressPlan.dotted(actual[0]).equals(expected[0])
+      || !AddressPlan.dotted(actual[1]).equals(expected[1]))
+      throw new AssertionError("expected " + Arrays.asList(expected) + " but got "
+        + (actual == null ? "null" : AddressPlan.dotted(actual[0]) + ".." + AddressPlan.dotted(actual[1])));
   }
 
   private static void same(List<String> actual, String... expected) {

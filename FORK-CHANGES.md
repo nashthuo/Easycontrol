@@ -56,3 +56,12 @@
 - File send uses the same finder.
 - `tools/AddressPlanSelfTest.java` is a plain `main` self-test of the pure rules (no device, no library).
 - Behaviour change: a failure after the link opened but before the first video frame no longer jumps to the fallback address inside the same open. The finder already tried every candidate before connecting.
+
+## Wave 3a review fixes (1.0.14-en)
+
+- Black screen and Night clock close every open mirror when they start (`Client.releaseAll()` in `BlackScreenActivity.onStart`). Before, a full mirror that lost focus became a floating overlay window: it drew over the black screen, kept the screen on, took touches and decoded video all night. To mirror again after the clock, open the phone from the device list.
+- The finder saves the Wi-Fi gateway of each good connection (`lastGateway`, database version 5, which only adds a column and keeps every row). The last good address (candidate 4) and the subnet scan are used only while the current Wi-Fi gateway equals the saved one. The tablet signs its adb key for a host before it can read the serial, so on another network it no longer signs for strangers. The gateway host itself (the phone is the hotspot) is still tried on any network.
+- Known behaviour: after a connection on the phone's hotspot, the saved gateway is the hotspot. Back on the home Wi-Fi, the last address and the scan stay off until address 1 or 2 connects there once.
+- The subnet scan covers only the tablet's own subnet and never more than its /24 (`AddressPlan.scanRange`). A prefix below /16 or above /30 scans nothing. This applies to the finder and to the scan button in the device dialog.
+- A new adb transport replaces the live one only after the finder proves it (connected, right serial). Before, the old good link was closed as soon as a new candidate started to open. A transport that is still opening is closed on cancel, timeout or release.
+- CI runs `tools/AddressPlanSelfTest.java`, now with checks for the same-network rule and the scan range.

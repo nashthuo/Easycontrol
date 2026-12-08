@@ -71,6 +71,10 @@ public class Client {
   private final Object adbLock = new Object();
   private Adb reusableAdb;
   private String adbAddress;
+  // The transport the address finder is opening now. It replaces reusableAdb only once it is
+  // proven (connected, right serial), so a failed candidate never closes a good link.
+  private Adb pendingAdb;
+  private String pendingAddress;
   private volatile Attempt attempt;
   private boolean released;
   private boolean reconnecting;
@@ -154,7 +158,7 @@ public class Client {
     synchronized (adbLock) {
       if (attempt != current) throw new InterruptedException();
     }
-    return AddressFinder.connect(AppData.main.getApplicationContext(), device, AppData.keyPair,
+    Adb found = AddressFinder.connect(AppData.main.getApplicationContext(), device, AppData.keyPair,
       () -> main.post(() -> awaitingApproval(current)),
       () -> attempt != current,
       address -> {
@@ -170,12 +174,38 @@ public class Client {
             adb.close();
             throw new InterruptedException();
           }
-          if (reusableAdb != null && reusableAdb != adb) reusableAdb.close();
-          reusableAdb = adb;
-          adbAddress = address;
+          pendingAdb = adb;
+          pendingAddress = address;
         }
         Log.i(TAG, "adb new");
       });
+    synchronized (adbLock) {
+      boolean isNew = found == pendingAdb;
+      String address = pendingAddress;
+      pendingAdb = null;
+      pendingAddress = null;
+      if (attempt != current) {
+        if (found != reusableAdb) found.close();
+        throw new InterruptedException();
+      }
+      if (found != reusableAdb) {
+        if (reusableAdb != null) reusableAdb.close();
+        reusableAdb = found;
+        adbAddress = isNew ? address : null;
+      }
+    }
+    return found;
+  }
+
+  // Closes the transport that is still being opened (cancel, timeout or release).
+  private void closePendingAdb() {
+    synchronized (adbLock) {
+      if (pendingAdb != null) {
+        pendingAdb.close();
+        pendingAdb = null;
+        pendingAddress = null;
+      }
+    }
   }
 
   private void dropAdb() {
@@ -519,6 +549,7 @@ public class Client {
     Attempt previous = attempt;
     attempt = null;
     controller = null;
+    closePendingAdb();
     if (previous == null) return;
     main.removeCallbacks(previous.timeout);
     previous.stop();

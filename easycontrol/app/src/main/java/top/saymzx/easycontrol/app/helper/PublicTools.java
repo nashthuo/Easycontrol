@@ -132,6 +132,7 @@ public class PublicTools {
       if (address.equals(device.address) && fallbackAddress.equals(device.fallbackAddress)) {
         newDevice.serial = device.serial;
         newDevice.lastAddress = device.lastAddress;
+        newDevice.lastGateway = device.lastGateway;
       }
       if (newDevice.id != null) AppData.dbHelper.update(newDevice);
       else AppData.dbHelper.insert(newDevice);

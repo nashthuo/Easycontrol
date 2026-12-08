@@ -26,8 +26,10 @@ import top.saymzx.easycontrol.app.entity.Device;
 
 // Finds the phone by itself. The candidate order and the safety rules live in AddressPlan.
 // Probe the candidates in parallel, use the first one (in list order) that connects, and scan
-// the own /24 only when neither typed address answers. An address that is not address 1 or 2 is used only when
-// the adb device on it has the serial that was saved for this phone.
+// the own subnet only when neither typed address answers. An address that is not address 1 or 2 is used only when
+// the adb device on it has the serial that was saved for this phone. The tablet signs its adb key for a host
+// before it can read the serial, so the last good address and the scan are used only on the Wi-Fi network
+// where the phone last connected (same gateway). The gateway host itself (the phone is the hotspot) is always tried.
 public final class AddressFinder {
   private static final String TAG = "EasycontrolFinder";
   private static final int PROBE_TIMEOUT_MS = 1500;
@@ -82,8 +84,10 @@ public final class AddressFinder {
     String first = AddressPlan.clean(device.address);
     String fallback = AddressPlan.clean(device.fallbackAddress);
     boolean serialKnown = !AddressPlan.clean(device.serial).isEmpty();
-    String gateway = serialKnown ? LanScanner.wifiGateway(context) : null;
-    List<String> candidates = AddressPlan.candidates(first, fallback, gateway, device.lastAddress, serialKnown);
+    // Read even without a serial: a good connection saves it as the home network.
+    String gateway = AddressPlan.clean(LanScanner.wifiGateway(context));
+    boolean sameNetwork = AddressPlan.sameNetwork(gateway, device.lastGateway);
+    List<String> candidates = AddressPlan.candidates(first, fallback, gateway, device.lastAddress, serialKnown, sameNetwork);
     if (candidates.isEmpty()) throw new BadAddress();
 
     // Errors of the addresses the user typed. They decide the message when nothing connects.
@@ -105,17 +109,17 @@ public final class AddressFinder {
           continue;
         }
         trustedAnswered |= trusted;
-        found = tryOpen(device, address, trusted, errors, keyPair, awaitingApproval, reuse, adopt);
+        found = tryOpen(device, address, trusted, gateway, errors, keyPair, awaitingApproval, reuse, adopt);
       }
     } finally {
       workers.shutdownNow();
     }
-    if (found == null && !trustedAnswered && serialKnown) {
+    if (found == null && !trustedAnswered && serialKnown && sameNetwork) {
       throwIfCancelled(cancel);
       List<String> scanned = LanScanner.findHosts(context, AddressPlan.portOrDefault(first), SCAN_TIMEOUT_MS);
       for (String address : AddressPlan.newHosts(candidates, scanned, MAX_SCAN_TRIES)) {
         throwIfCancelled(cancel);
-        found = tryOpen(device, address, false, errors, keyPair, awaitingApproval, reuse, adopt);
+        found = tryOpen(device, address, false, gateway, errors, keyPair, awaitingApproval, reuse, adopt);
         if (found != null) break;
       }
     }
@@ -131,12 +135,12 @@ public final class AddressFinder {
   }
 
   // A connected transport, or null with the reason saved for an address the user typed.
-  private static Adb tryOpen(Device device, String address, boolean trusted, Map<String, Exception> errors,
-                             AdbKeyPair keyPair, Runnable awaitingApproval, Reuse reuse, Adopt adopt)
-    throws InterruptedException {
+  private static Adb tryOpen(Device device, String address, boolean trusted, String gateway,
+                             Map<String, Exception> errors, AdbKeyPair keyPair, Runnable awaitingApproval,
+                             Reuse reuse, Adopt adopt) throws InterruptedException {
     try {
       Adb live = reuse == null ? null : reuse.live(address);
-      return live != null ? live : open(device, address, trusted, keyPair, awaitingApproval, adopt);
+      return live != null ? live : open(device, address, trusted, gateway, keyPair, awaitingApproval, adopt);
     } catch (InterruptedException error) {
       throw error;
     } catch (Exception error) {
@@ -146,7 +150,7 @@ public final class AddressFinder {
     }
   }
 
-  private static Adb open(Device device, String address, boolean trusted, AdbKeyPair keyPair,
+  private static Adb open(Device device, String address, boolean trusted, String gateway, AdbKeyPair keyPair,
                           Runnable awaitingApproval, Adopt adopt) throws Exception {
     Pair<String, Integer> endpoint = AppData.publicTools.getIpAndPort(address);
     if (endpoint == null) throw new BadAddress();
@@ -159,7 +163,7 @@ public final class AddressFinder {
       String serial = needSerial ? readSerial(adb) : "";
       if (!AddressPlan.serialAccepts(address, device.address, device.fallbackAddress, device.serial, serial))
         throw new WrongPhone();
-      remember(device, address, trusted, serial);
+      remember(device, address, trusted, serial, gateway);
       return adb;
     } catch (Exception error) {
       adb.close();
@@ -177,7 +181,7 @@ public final class AddressFinder {
     }
   }
 
-  private static void remember(Device device, String address, boolean trusted, String serial) {
+  private static void remember(Device device, String address, boolean trusted, String serial, String gateway) {
     if (device.id == null || AppData.dbHelper == null) return;
     try {
       if (trusted && AddressPlan.clean(device.serial).isEmpty() && !serial.isEmpty()) {
@@ -187,6 +191,11 @@ public final class AddressFinder {
       if (!address.equals(device.lastAddress)) {
         device.lastAddress = address;
         AppData.dbHelper.saveLastAddress(device.id, address);
+      }
+      String network = AddressPlan.clean(gateway);
+      if (!network.equals(AddressPlan.clean(device.lastGateway))) {
+        device.lastGateway = network;
+        AppData.dbHelper.saveLastGateway(device.id, network);
       }
     } catch (RuntimeException error) {
       Log.w(TAG, "Could not save the phone address", error);

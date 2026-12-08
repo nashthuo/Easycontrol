@@ -46,7 +46,8 @@ final class LanScanner {
       if (properties == null) continue;
       for (LinkAddress linkAddress : properties.getLinkAddresses()) {
         InetAddress address = linkAddress.getAddress();
-        if (address instanceof Inet4Address) return scanSubnet(network, address.getAddress(), port, timeoutMs);
+        if (address instanceof Inet4Address)
+          return scanSubnet(network, address.getAddress(), linkAddress.getPrefixLength(), port, timeoutMs);
       }
     }
     return null;
@@ -72,16 +73,21 @@ final class LanScanner {
     return null;
   }
 
-  private static List<String> scanSubnet(Network network, byte[] address, int port, int timeoutMs) {
+  // Only the tablet's own subnet, and never more than its /24 (AddressPlan.scanRange). A prefix
+  // below /16 or above /30 scans nothing.
+  private static List<String> scanSubnet(Network network, byte[] address, int prefixLength, int port, int timeoutMs) {
+    List<String> hosts = new ArrayList<>();
+    int own = AddressPlan.intFromBytes(address);
+    int[] range = AddressPlan.scanRange(own, prefixLength);
+    if (range == null) return hosts;
     List<Callable<String>> probes = new ArrayList<>(254);
-    for (int host = 1; host <= 254; host++) {
+    for (int host = range[0]; host <= range[1]; host++) {
       // Skip this tablet: its own adb port would show up.
-      if ((address[3] & 0xff) == host) continue;
-      byte[] target = {address[0], address[1], address[2], (byte) host};
+      if (host == own) continue;
+      byte[] target = {(byte) (host >>> 24), (byte) (host >>> 16), (byte) (host >>> 8), (byte) host};
       probes.add(() -> probeHost(network, target, port));
     }
 
-    List<String> hosts = new ArrayList<>();
     ExecutorService workers = Executors.newFixedThreadPool(WORKER_COUNT);
     try {
       for (Future<String> probe : workers.invokeAll(probes, timeoutMs, TimeUnit.MILLISECONDS)) {
