@@ -22,6 +22,10 @@ jobs:
           java-version: '17'
       - name: Check English source and resources
         run: python tools/check-no-cjk.py
+      - name: Run the AddressPlan self-test
+        run: |
+          javac -d build/selftest easycontrol/app/src/main/java/top/saymzx/easycontrol/app/helper/AddressPlan.java tools/AddressPlanSelfTest.java
+          java -ea -cp build/selftest AddressPlanSelfTest
       - name: Install Android SDK 33
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-33' 'build-tools;30.0.3' 'build-tools;33.0.2'
       - name: Build server and APK

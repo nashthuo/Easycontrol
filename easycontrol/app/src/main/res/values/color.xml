@@ -22,4 +22,5 @@
   <color name="bar2">#3a7f9e</color>
   <color name="bar3">#6eaa84</color>
   <color name="bar4">#0A95FF</color>
+  <color name="shortcut_icon_back">#263238</color>
 </resources>

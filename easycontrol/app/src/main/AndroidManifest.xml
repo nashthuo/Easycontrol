@@ -23,7 +23,30 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <meta-data
+        android:name="android.app.shortcuts"
+        android:resource="@xml/shortcuts" />
     </activity>
+    <!-- Black screen and Night clock only show a black window. No launcher entry of their own:
+         they start from a static or pinned shortcut. They send no key and start no mirror. -->
+    <activity
+      android:name=".BlackScreenActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:label="@string/black_screen_label"
+      android:launchMode="singleTask"
+      android:noHistory="true"
+      android:taskAffinity="io.github.nashthuo.easycontrol.black"
+      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+    <activity
+      android:name=".NightClockActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:label="@string/night_clock_label"
+      android:launchMode="singleTask"
+      android:noHistory="true"
+      android:taskAffinity="io.github.nashthuo.easycontrol.nightclock"
+      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
     <activity
       android:name=".IpActivity"
       android:exported="false" />

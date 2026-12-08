@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Log;
-import android.util.Pair;
 import android.widget.Toast;
 
 import java.io.File;
@@ -139,29 +138,19 @@ public final class FileSender {
     if (device == null) throw new SendFailure(R.string.connection_bad_address);
     AdbKeyPair keyPair = AppData.keyPair;
     if (keyPair == null) throw new SendFailure(R.string.connection_auth_failed);
-    String primary = device.address == null ? "" : device.address.trim();
-    String fallback = device.fallbackAddress == null ? "" : device.fallbackAddress.trim();
-    String[] addresses = fallback.isEmpty() || fallback.equals(primary)
-      ? new String[]{primary} : new String[]{primary, fallback};
-    int reason = R.string.connection_bad_address;
-    for (String address : addresses) {
-      Pair<String, Integer> endpoint = AppData.publicTools.getIpAndPort(address);
-      if (endpoint == null) continue;
-      Adb adb = null;
-      try {
-        adb = new Adb(endpoint.first, endpoint.second);
-        adb.connect(keyPair, () -> MAIN.post(() ->
-          Toast.makeText(context, R.string.connection_awaiting_approval, Toast.LENGTH_LONG).show()));
-        return adb;
-      } catch (Exception error) {
-        if (adb != null) adb.close();
-        reason = connectionError(error);
-      }
+    try {
+      return AddressFinder.connect(context.getApplicationContext(), device, keyPair, () -> MAIN.post(() ->
+        Toast.makeText(context, R.string.connection_awaiting_approval, Toast.LENGTH_LONG).show()),
+        null, null, null);
+    } catch (AddressFinder.Failure failure) {
+      throw new SendFailure(connectionError(failure.last));
+    } catch (Exception error) {
+      throw new SendFailure(connectionError(error));
     }
-    throw new SendFailure(reason);
   }
 
   private static int connectionError(Exception error) {
+    if (error instanceof AddressFinder.BadAddress) return R.string.connection_bad_address;
     if (error instanceof Adb.AuthException) {
       return error.getCause() instanceof SocketTimeoutException
         ? R.string.connection_auth_timeout : R.string.connection_auth_failed;

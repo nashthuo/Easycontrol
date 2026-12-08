@@ -45,3 +45,24 @@
 - Added opt-in Tasker broadcasts to open or close mirrors and send keys, with Power blocked.
 - Added a Wi-Fi subnet scan for port 5555 in the add and edit device dialog.
 - Added file transfer to the phone's Download folder from the device menu and Android share sheet, with a 512 MB limit.
+
+## Wave 3a
+
+- Added Black screen (`BlackScreenActivity`) and Night clock (`NightClockActivity`) for a tablet with no working power button. Both are full screen, immersive sticky, keep the screen on, and set the brightness of their own window only (0.0 and 0.02). No system setting, wake lock, alarm or device admin is used. Any touch or key down ends them, and the event does not reach the app below. Night clock shows HH:mm (24 h), the date and the battery percent in dim red-grey, moves a few dp each minute, and updates on `ACTION_TIME_TICK`.
+- Both activities use `singleTask`, `excludeFromRecents`, `noHistory`, their own task affinity and `exported="true"`, with no launcher entry. They are static shortcuts (`res/xml/shortcuts.xml`) and can be pinned from Settings ("Add Black screen to home", "Add Night clock to home") with `ShortcutManager.requestPinShortcut`. They send no key and start no mirror, so the automation gate is not involved.
+- Added `AddressFinder` and the pure `AddressPlan`. Each connection attempt, including every reconnect try, builds the list: first address, fallback address, Wi-Fi gateway on the saved port (phone is the hotspot), last good address. It probes them together (TCP, 1.5 s), uses the first in list order that answers, and scans the own /24 on the saved port (at most 4 s) only when none answers.
+- Safety: the phone serial (`ro.serialno`) is saved at the first good connection on address 1 or 2. An address that is not 1 or 2 is used only when the adb device on it has that serial; a different or unreadable serial closes the link and the next candidate is tried. Without a saved serial only addresses 1 and 2 are used. Such addresses never get an approval prompt from this tablet (`Adb.connect(..., askApproval=false)`). The serial is never logged.
+- Database version 4 adds `serial` and `lastAddress` and keeps every row. The edit dialog keeps both values unless an address was changed.
+- File send uses the same finder.
+- `tools/AddressPlanSelfTest.java` is a plain `main` self-test of the pure rules (no device, no library).
+- Behaviour change: a failure after the link opened but before the first video frame no longer jumps to the fallback address inside the same open. The finder already tried every candidate before connecting.
+
+## Wave 3a review fixes (1.0.14-en)
+
+- Black screen and Night clock close every open mirror when they start (`Client.releaseAll()` in `BlackScreenActivity.onStart`). Before, a full mirror that lost focus became a floating overlay window: it drew over the black screen, kept the screen on, took touches and decoded video all night. To mirror again after the clock, open the phone from the device list.
+- The finder saves the Wi-Fi gateway of each good connection (`lastGateway`, database version 5, which only adds a column and keeps every row). The last good address (candidate 4) and the subnet scan are used only while the current Wi-Fi gateway equals the saved one. The tablet signs its adb key for a host before it can read the serial, so on another network it no longer signs for strangers. The gateway host itself (the phone is the hotspot) is still tried on any network.
+- Known behaviour: after a connection on the phone's hotspot, the saved gateway is the hotspot. Back on the home Wi-Fi, the last address and the scan stay off until address 1 or 2 connects there once.
+- The subnet scan covers only the tablet's own subnet and never more than its /24 (`AddressPlan.scanRange`). A prefix below /16 or above /30 scans nothing. This applies to the finder and to the scan button in the device dialog.
+- A new adb transport replaces the live one only after the finder proves it (connected, right serial). Before, the old good link was closed as soon as a new candidate started to open. A transport that is still opening is closed on cancel, timeout or release.
+- Second review (Codex) fixes: the pending transport belongs to its own attempt, so a stale worker cannot clear a newer attempt's link. A timeout drops the reusable transport only when that attempt was using it. What the finder learns (serial, last address, gateway) is saved in one write, and only while the saved row still has the addresses of that connection (an edit to another phone during a connection is not overwritten).
+- CI runs `tools/AddressPlanSelfTest.java`, now with checks for the same-network rule and the scan range.

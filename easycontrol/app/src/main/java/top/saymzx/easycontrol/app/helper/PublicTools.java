@@ -127,6 +127,13 @@ public class PublicTools {
         setResolution.itemSwitchSwitch.isChecked()
       );
       newDevice.appPackage = appPackage;
+      // Keep the saved phone serial and last good address, unless the user changed an address
+      // (it may now be another phone, and the next good connection saves its serial).
+      if (address.equals(device.address) && fallbackAddress.equals(device.fallbackAddress)) {
+        newDevice.serial = device.serial;
+        newDevice.lastAddress = device.lastAddress;
+        newDevice.lastGateway = device.lastGateway;
+      }
       if (newDevice.id != null) AppData.dbHelper.update(newDevice);
       else AppData.dbHelper.insert(newDevice);
       deviceListAdapter.update();

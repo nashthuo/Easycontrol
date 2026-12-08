@@ -72,4 +72,12 @@
   <string name="device_app_package">App to mirror (package name)</string>
   <string name="device_app_package_hint">Leave empty to mirror the whole screen</string>
   <string name="device_app_package_invalid">Enter a package name with up to 200 letters, digits, dots, or underscores.</string>
+  <string name="black_screen_label">Black screen</string>
+  <string name="black_screen_long_label">Black screen (tablet stays awake)</string>
+  <string name="night_clock_label">Night clock</string>
+  <string name="night_clock_long_label">Night clock (dim time and battery)</string>
+  <string name="night_clock_battery">Battery %1$d%%</string>
+  <string name="set_add_black_screen">Add Black screen to home</string>
+  <string name="set_add_night_clock">Add Night clock to home</string>
+  <string name="toast_shortcut_unsupported">This launcher cannot add a shortcut to the home screen.</string>
 </resources>

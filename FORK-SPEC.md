@@ -28,6 +28,9 @@ A free, always-English, more reliable build of Easycontrol V1.0.11, for one use:
 | E5 | Language | Always English, whatever the system locale is. |
 | E6 | Wave 1 scope | English, first-connect message, restore phone screen, stability + white-screen fixes, auto-open default device, key buttons, auto-reconnect, Tailscale fallback address. |
 | E7 | Wave 2 scope | ADB reuse, Tasker broadcast commands, remember window size per orientation, clipboard sync switch, send file, decoder auto-pick, single-app mirroring, resolution on connect + restore, LAN device scan. |
+| E8 | Wave 3a scope | Find the phone by itself (gateway, last address, subnet scan, serial check), Black screen and Night clock for a tablet with no working power button. |
+| E9 | Wave 3a review (Opus, 2026-12-08: MERGE AFTER FIXES) | Nash 2026-12-08: fix all 4 defects, then install (1.0.14-en, PR 2). |
+| E10 | Wave 3b scope (Nash 2026-12-08 grill) | Reopen mirrors after Black screen / Night clock; keep the last 3 home networks; restore Rotate after a server kill. Each in its own branch and draft PR on top of PR 2. Test in the same tablet window as PR 2 if a PR is ready. |
 
 ## Decided for you (small, reversible)
 
@@ -141,6 +144,38 @@ Decided for you (Wave 2, small and reversible):
 | Regression: 10 open/close cycles (0 leftover processes, phone screen ON) | PASS 10/10 |
 | Regression: tablet Wi-Fi off 20 s, auto-reconnect | PASS (back 15 s after Wi-Fi on) |
 | Regression: Tailscale fallback with a dead primary address | PASS (link in about 2 s) |
+
+## Wave 3a — review fixes (PR 2, 1.0.14-en)
+
+Defects from the Opus review (2026-12-08) and their fixes:
+1. BLOCKER: a full mirror that lost focus became a floating overlay over Black screen / Night clock (lit,
+   took touches, decoded video). Fix: `BlackScreenActivity.onStart` calls `Client.releaseAll()`.
+2. SECURITY (medium): the tablet signed its adb key for the gateway, the last address and scanned hosts
+   before the serial check. Fix: the last address and the scan run only on the Wi-Fi network (gateway)
+   where the phone last connected. The gateway host itself (phone is the hotspot) is always tried.
+3. SECURITY (low): the scan always covered a.b.c.1-254. Fix: own subnet only, never wider than a /24,
+   nothing below /16 or above /30.
+4. CORRECTNESS (low): a good adb link was closed before the new one was proven. Fix: the new link stays
+   pending until the finder returns it.
+
+Decided for you (Wave 3a, small and reversible):
+- Database version 5 (not 4): the installed 1.0.13-en build of `codex/w3a` already uses version 4. The
+  upgrade only adds the `lastGateway` column. Undo: revert `DbHelper`.
+- The tablet wait for the live check also counts Easycontrol's own Night clock in front as idle (a check
+  after 22:00). Undo: n/a (test procedure only).
+- Nash 2026-12-08: the old tablet lock "--owner tablet finish" was stale; this lane took it with --force.
+
+## Wave 3a — results on the Lenovo Tab M10 + Redmi Note 8 (2026-12-09, build fca6a99, versionCode 10036)
+
+| Check | Result |
+|---|---|
+| CI: CJK check, `AddressPlanSelfTest` (52 checks), build, sign | PASS (run 47981225943; fca6a99 is run 22) |
+| Install 1.0.14-en over 1.0.13-en with `install -r` (saved devices kept) | PASS (the "Redmi" row stays) |
+| Small mirror open, `am start` Night clock: the overlay window (type 2038) goes, nothing draws over the clock | PASS |
+| Full mirror open, `am start` Night clock: nothing draws over the clock, the Redmi server stops | PASS |
+| Back from the clock, the mirror opens again (new Redmi server, "Mirror connected") | PASS (small and full) |
+
+Both devices were on the 2.4 GHz home Wi-Fi. Window lists (`dumpsys window`) and Redmi process lists prove each step; the screenshots went to Nash.
 
 ## Operating rule
 
