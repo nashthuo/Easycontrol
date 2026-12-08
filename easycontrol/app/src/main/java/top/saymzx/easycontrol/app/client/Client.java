@@ -71,10 +71,6 @@ public class Client {
   private final Object adbLock = new Object();
   private Adb reusableAdb;
   private String adbAddress;
-  // The transport the address finder is opening now. It replaces reusableAdb only once it is
-  // proven (connected, right serial), so a failed candidate never closes a good link.
-  private Adb pendingAdb;
-  private String pendingAddress;
   private volatile Attempt attempt;
   private boolean released;
   private boolean reconnecting;
@@ -133,6 +129,7 @@ public class Client {
         if (attempt != current) throw new InterruptedException();
         if (reusableAdb != null && !reusableAdb.isClosed()) {
           Log.i(TAG, "adb reused");
+          current.adb = reusableAdb;
           return reusableAdb;
         }
       }
@@ -144,6 +141,7 @@ public class Client {
         }
         reusableAdb = adb;
         adbAddress = null;
+        current.adb = adb;
       }
       Log.i(TAG, "adb new");
       try {
@@ -174,16 +172,19 @@ public class Client {
             adb.close();
             throw new InterruptedException();
           }
-          pendingAdb = adb;
-          pendingAddress = address;
+          current.pendingAdb = adb;
+          current.pendingAddress = address;
         }
         Log.i(TAG, "adb new");
       });
+    // The new transport replaces the reusable one only now that the finder has proven it
+    // (connected, right serial). A failed candidate never closes a good link. Only this
+    // attempt's own pending fields are touched, so a stale worker cannot clear a newer attempt.
     synchronized (adbLock) {
-      boolean isNew = found == pendingAdb;
-      String address = pendingAddress;
-      pendingAdb = null;
-      pendingAddress = null;
+      boolean isNew = found == current.pendingAdb;
+      String address = current.pendingAddress;
+      current.pendingAdb = null;
+      current.pendingAddress = null;
       if (attempt != current) {
         if (found != reusableAdb) found.close();
         throw new InterruptedException();
@@ -193,19 +194,9 @@ public class Client {
         reusableAdb = found;
         adbAddress = isNew ? address : null;
       }
+      current.adb = found;
     }
     return found;
-  }
-
-  // Closes the transport that is still being opened (cancel, timeout or release).
-  private void closePendingAdb() {
-    synchronized (adbLock) {
-      if (pendingAdb != null) {
-        pendingAdb.close();
-        pendingAdb = null;
-        pendingAddress = null;
-      }
-    }
   }
 
   private void dropAdb() {
@@ -485,9 +476,17 @@ public class Client {
   private void onAttemptFailure(Attempt current, int reason, Throwable error) {
     if (!isCurrent(current)) return;
     if (error != null) Log.w(TAG, "Connection attempt failed", error);
+    Adb used;
+    synchronized (adbLock) {
+      used = current.adb;
+    }
     stopAttempt();
+    // A timeout drops the reusable transport only when this attempt was using it. A timeout while
+    // a new candidate was still opening closes only that candidate (stopAttempt).
     if (error instanceof SocketTimeoutException || (error != null && error.getCause() instanceof SocketTimeoutException)) {
-      dropAdb();
+      synchronized (adbLock) {
+        if (used != null && used == reusableAdb) dropAdb();
+      }
     }
     if (reconnecting) {
       clientView.showReconnecting(this::release);
@@ -546,10 +545,18 @@ public class Client {
   }
 
   private void stopAttempt() {
-    Attempt previous = attempt;
-    attempt = null;
+    Attempt previous;
+    synchronized (adbLock) {
+      previous = attempt;
+      attempt = null;
+      // Close the transport this attempt was still opening (cancel, timeout or release).
+      if (previous != null && previous.pendingAdb != null) {
+        previous.pendingAdb.close();
+        previous.pendingAdb = null;
+        previous.pendingAddress = null;
+      }
+    }
     controller = null;
-    closePendingAdb();
     if (previous == null) return;
     main.removeCallbacks(previous.timeout);
     previous.stop();
@@ -584,6 +591,11 @@ public class Client {
     boolean hasVideo;
     // Why the first address failed, when the finder tried more than one (0 = none).
     int firstReason;
+    // Guarded by Client.adbLock: the transport the finder is opening for this attempt, and the
+    // transport this attempt uses once connectAdb returned.
+    Adb pendingAdb;
+    String pendingAddress;
+    Adb adb;
 
     synchronized boolean attach(AdbStream connection, boolean serverShell) {
       if (stopped) {

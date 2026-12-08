@@ -186,18 +186,17 @@ public final class AddressFinder {
   private static void remember(Device device, String address, boolean trusted, String serial, String gateway) {
     if (device.id == null || AppData.dbHelper == null) return;
     try {
-      if (trusted && AddressPlan.clean(device.serial).isEmpty() && !serial.isEmpty()) {
-        device.serial = serial;
-        AppData.dbHelper.saveSerial(device.id, serial);
-      }
-      if (!address.equals(device.lastAddress)) {
-        device.lastAddress = address;
-        AppData.dbHelper.saveLastAddress(device.id, address);
-      }
+      String savedSerial = AddressPlan.clean(device.serial);
+      String newSerial = trusted && savedSerial.isEmpty() && !serial.isEmpty() ? serial : savedSerial;
       String networks = AddressPlan.rememberGateway(device.lastGateway, gateway, AddressPlan.GATEWAY_LIMIT);
-      if (!networks.equals(AddressPlan.clean(device.lastGateway))) {
+      if (newSerial.equals(savedSerial) && address.equals(device.lastAddress)
+        && networks.equals(AddressPlan.clean(device.lastGateway))) return;
+      // One write, and only while the saved row still has the addresses of this connection.
+      if (AppData.dbHelper.saveDiscovery(device.id, device.address, device.fallbackAddress,
+        newSerial, address, networks)) {
+        device.serial = newSerial;
+        device.lastAddress = address;
         device.lastGateway = networks;
-        AppData.dbHelper.saveLastGateway(device.id, networks);
       }
     } catch (RuntimeException error) {
       Log.w(TAG, "Could not save the phone address", error);

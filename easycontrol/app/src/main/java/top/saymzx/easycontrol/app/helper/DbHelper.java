@@ -65,24 +65,20 @@ public class DbHelper extends SQLiteOpenHelper {
     getWritableDatabase().update(TABLE, getValues(device), "id = ?", new String[]{String.valueOf(device.id)});
   }
 
-  // Targeted writes: a full update() from the edit dialog must not erase these, and these
-  // must not touch the other columns.
-  public void saveSerial(int id, String serial) {
+  // Targeted write of what the address finder learned, in one update. A full update() from the
+  // edit dialog must not erase these, and this must not touch the other columns. It writes only
+  // while the row still has the two addresses the connection used: after an edit to another phone,
+  // a late connection to the old phone changes nothing. True when the row was written.
+  public boolean saveDiscovery(int id, String address, String fallbackAddress, String serial,
+                               String lastAddress, String lastGateway) {
     ContentValues values = new ContentValues();
     values.put("serial", serial);
-    getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
-  }
-
-  public void saveLastAddress(int id, String address) {
-    ContentValues values = new ContentValues();
-    values.put("lastAddress", address);
-    getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
-  }
-
-  public void saveLastGateway(int id, String gateway) {
-    ContentValues values = new ContentValues();
-    values.put("lastGateway", gateway);
-    getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    values.put("lastAddress", lastAddress);
+    values.put("lastGateway", lastGateway);
+    return getWritableDatabase().update(TABLE, values,
+      "id = ? AND IFNULL(address, '') = ? AND IFNULL(fallbackAddress, '') = ?",
+      new String[]{String.valueOf(id), address == null ? "" : address,
+        fallbackAddress == null ? "" : fallbackAddress}) == 1;
   }
 
   public void delete(Device device) {
