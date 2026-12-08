@@ -175,7 +175,7 @@ Decided for you (Wave 3a, small and reversible):
 | Full mirror open, `am start` Night clock: nothing draws over the clock, the Redmi server stops | PASS |
 | Back from the clock, the mirror opens again (new Redmi server, "Mirror connected") | PASS (small and full) |
 
-Both devices were on the 2.4 GHz home Wi-Fi. The screenshots are in the PR 2 comments.
+Both devices were on the 2.4 GHz home Wi-Fi. Window lists (`dumpsys window`) and Redmi process lists prove each step; the screenshots went to Nash.
 
 ## Operating rule
 
