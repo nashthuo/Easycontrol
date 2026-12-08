@@ -35,7 +35,7 @@ public final class Controller {
           handlePower();
           break;
         case 6:
-          Rotation.toggle();
+          Rotation.requestToggle();
           break;
       }
       hasData = Server.streamIn.available() > 0;

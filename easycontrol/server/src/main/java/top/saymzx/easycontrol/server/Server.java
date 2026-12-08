@@ -121,6 +121,18 @@ public final class Server {
     }
   }
 
+  public static boolean ensureDisplayGuard() {
+    return displayPower.ensureGuard();
+  }
+
+  public static boolean guardRotation(int auto, int user) {
+    return displayPower.guardRotation(auto, user);
+  }
+
+  public static boolean guardWillRestoreRotation() {
+    return displayPower.guardWillRestoreRotation();
+  }
+
   private static void release(List<Thread> workers) {
     stopped.countDown();
     for (Thread worker : workers) worker.interrupt();
@@ -132,6 +144,7 @@ public final class Server {
     }
 
     // Restore the physical display before waiting on any codec or input worker.
+    Rotation.close();
     displayPower.restore();
     Rotation.restore();
 
