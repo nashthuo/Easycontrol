@@ -14,16 +14,23 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import top.saymzx.easycontrol.server.helper.Command;
+import top.saymzx.easycontrol.server.helper.Rotation;
 import top.saymzx.easycontrol.server.wrappers.SurfaceControl;
 
 public final class DisplayPower {
   private static final String LOG_TAG = "EasycontrolDisplay";
   private static final int READY = 1;
+  private static final int ROTATION = 'R';
+  private static final int ROTATION_NONE = 0;
+  private static final int ROTATION_HANDED = 1;
+  private static final int ROTATION_RESTORED = 2;
+  private static final int ROTATION_LOST = 3;
+  private int rotationState = ROTATION_NONE;
   private Process guard;
   private OutputStream commands;
   private boolean triedToBlank;
 
-  void startGuard(boolean managePower, int width, int height) {
+  synchronized void startGuard(boolean managePower, int width, int height) {
     try {
       // app_process inherits the class path for the same server jar.
       guard = new ProcessBuilder("app_process", "/", "--nice-name=ec_display_guard", DisplayPower.class.getName(),
@@ -36,6 +43,38 @@ public final class DisplayPower {
       Log.w(LOG_TAG, ServerText.get("display_guard_failed"), error);
       restore();
     }
+  }
+
+  // Starts a guard that only holds the rotation snapshot when none runs. It takes the
+  // same lock, so a previous session's guard finishes its restore first.
+  synchronized boolean ensureGuard() {
+    if (commands != null) return true;
+    if (guard == null) startGuard(false, 0, 0);
+    return commands != null;
+  }
+
+  // Call before every rotation change. When no live guard can hold the snapshot,
+  // the next change belongs to the server, so the server restores it on exit.
+  synchronized boolean guardRotation(int auto, int user) {
+    if (rotationState == ROTATION_HANDED && commands != null) return true;
+    if (commands != null) {
+      try {
+        // One write, so the guard never sees half a command.
+        commands.write(new byte[]{(byte) ROTATION, (byte) auto, (byte) user});
+        commands.flush();
+        rotationState = ROTATION_HANDED;
+        return true;
+      } catch (IOException error) {
+        Log.w(LOG_TAG, ServerText.get("display_guard_failed"), error);
+        restore();
+      }
+    }
+    rotationState = ROTATION_NONE;
+    return false;
+  }
+
+  synchronized boolean guardWillRestoreRotation() {
+    return rotationState == ROTATION_HANDED || rotationState == ROTATION_RESTORED;
   }
 
   synchronized void setBlanked(boolean blanked) {
@@ -63,6 +102,9 @@ public final class DisplayPower {
     while (SystemClock.elapsedRealtime() < end) {
       try {
         int status = guard.exitValue();
+        if (rotationState == ROTATION_HANDED) {
+          rotationState = status == 0 ? ROTATION_RESTORED : ROTATION_LOST;
+        }
         guard = null;
         if (status != 0 && triedToBlank) restoreNormal();
         return;
@@ -86,6 +128,9 @@ public final class DisplayPower {
       int height = Integer.parseInt(args[2]);
       Resolution previous = null;
       boolean triedToBlank = false;
+      boolean restoreRotation = false;
+      int rotationAuto = Rotation.UNKNOWN;
+      int rotationUser = Rotation.UNKNOWN;
       try {
         if (width > 0 && height > 0) {
           try {
@@ -102,7 +147,15 @@ public final class DisplayPower {
         }
         output.write(READY);
         for (int mode; (mode = input.read()) != -1; ) {
-          if (managePower && mode == SurfaceControl.POWER_MODE_OFF) {
+          if (mode == ROTATION) {
+            int auto = input.read();
+            if (auto == -1) break;
+            int user = input.read();
+            if (user == -1) break;
+            rotationAuto = auto;
+            rotationUser = user;
+            restoreRotation = true;
+          } else if (managePower && mode == SurfaceControl.POWER_MODE_OFF) {
             triedToBlank = true;
             SurfaceControl.setPhysicalDisplayPowerMode(mode);
           } else if (mode == SurfaceControl.POWER_MODE_NORMAL && triedToBlank) {
@@ -111,8 +164,16 @@ public final class DisplayPower {
         }
       } finally {
         // The pipe closes when the mirror server exits, including after SIGKILL.
-        if (triedToBlank) restoreNormal();
-        if (previous != null) previous.restore();
+        // Each step runs even when an earlier step fails.
+        try {
+          if (triedToBlank) restoreNormal();
+        } finally {
+          try {
+            if (restoreRotation) Rotation.restoreSettings(rotationAuto, rotationUser);
+          } finally {
+            if (previous != null) previous.restore();
+          }
+        }
       }
     } catch (Exception error) {
       Log.w(LOG_TAG, ServerText.get("display_guard_failed"), error);
