@@ -52,6 +52,11 @@ public class Client {
     return OPEN_DEVICES.get(id);
   }
 
+  // The saved-device ids that are open now. USB clients have no id and are not included.
+  public static ArrayList<Integer> openDeviceIds() {
+    return new ArrayList<>(OPEN_DEVICES.keySet());
+  }
+
   public static void releaseAll() {
     List<Client> clients = new ArrayList<>(OPEN_DEVICES.values());
     clients.addAll(OPEN_USB_DEVICES);
